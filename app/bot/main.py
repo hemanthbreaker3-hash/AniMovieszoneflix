@@ -13,9 +13,9 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-from wzgram import Client, filters
-from wzgram.enums import ParseMode
-from wzgram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, CallbackQuery, BotCommand
+from cbgram import Client, filters
+from cbgram.enums import ParseMode
+from cbgram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, CallbackQuery, BotCommand
 
 from app.database.connection import (
     files_col,
@@ -1316,7 +1316,7 @@ async def _process_and_save_bot_tokens(raw_text: str, user_id: int) -> tuple[lis
 
 
 def register_handlers(bot):
-    """Register wzgram (Pyrogram-compatible) handlers on the bot client."""
+    """Register cbgram (Pyrogram-compatible) handlers on the bot client."""
 
     async def _show_shortener_settings(message):
         cfg = await db.site_settings.find_one({"_id":"shortener_config"}) or {}
@@ -4553,7 +4553,7 @@ def register_handlers(bot):
             work = tempfile.mkdtemp(prefix="hyt_restore_")
             zip_path = os.path.join(work, "upload.zip")
 
-            # Pyrogram/wzgram: download to an explicit path
+            # Pyrogram/cbgram: download to an explicit path
             downloaded = await client.download_media(message, file_name=zip_path)
             if not downloaded:
                 # Fallback: download into work dir
@@ -5282,7 +5282,7 @@ def register_handlers(bot):
             if not shots:
                 return await status.edit_text("❌ Could not extract screenshots from this file.")
 
-            from wzgram.types import InputMediaPhoto
+            from cbgram.types import InputMediaPhoto
             for i in range(0, len(shots), 10):
                 batch = shots[i : i + 10]
                 media = []

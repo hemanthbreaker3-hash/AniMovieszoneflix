@@ -109,7 +109,7 @@ async def lifespan(app: FastAPI):
             logger.warning("Could not restore FileStore secondary bot: %s", e)
         if getattr(settings, "BASE_URL", None):
             os.environ["BASE_URL"] = str(settings.BASE_URL).rstrip("/")
-        logger.info("AniMovieszoneflix service started (wzgram)")
+        logger.info("AniMovieszoneflix service started (cbgram)")
         yield
     finally:
         try:

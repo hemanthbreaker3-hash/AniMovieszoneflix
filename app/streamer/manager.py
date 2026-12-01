@@ -6,8 +6,8 @@ import os
 import re
 from typing import List, Optional
 
-from wzgram import Client
-from wzgram.types import BotCommand
+from cbgram import Client
+from cbgram.types import BotCommand
 
 from app.database.connection import db, settings
 from app.streamer.engine import invalidate_media_target_cache
@@ -49,7 +49,7 @@ class SessionManager:
         if self.bot_client is None:
             self.prepare_bot()
         await self.bot_client.start()
-        logger.info("AniMovieszoneflix primary bot client started (wzgram)")
+        logger.info("AniMovieszoneflix primary bot client started (cbgram)")
         await self.register_bot_commands()
 
         # Always include primary bot client in the streaming pool
@@ -77,7 +77,7 @@ class SessionManager:
                 )
                 await client.start()
                 self.clients.append(client)
-                logger.info("User session %s started (wzgram)", i + 1)
+                logger.info("User session %s started (cbgram)", i + 1)
             except Exception as e:
                 logger.error("Session %s failed: %s", i + 1, e)
 
@@ -259,7 +259,7 @@ class SessionManager:
                 if client.is_connected:
                     await client.stop()
             except Exception:
-                logger.exception("Error while stopping wzgram client")
+                logger.exception("Error while stopping cbgram client")
         self.clients.clear()
         self.helper_bots.clear()
         self.helper_bot_meta.clear()

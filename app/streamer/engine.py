@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from wzgram import Client
+from cbgram import Client
 
 logger = logging.getLogger(__name__)
 
