@@ -168,7 +168,20 @@ class SessionManager:
                 await client.get_chat(settings.CHANNEL_ID)
                 channel_ok = True
             except Exception:
-                channel_ok = False
+                # If CHANNEL_ID is a public channel, warm up peer cache via @username from primary bot
+                try:
+                    if self.bot_client and getattr(self.bot_client, "is_connected", False):
+                        ref_chat = await self.bot_client.get_chat(settings.CHANNEL_ID)
+                        ref_uname = getattr(ref_chat, "username", None)
+                        if ref_uname:
+                            await client.get_chat(ref_uname)
+                            channel_ok = True
+                        else:
+                            channel_ok = False
+                    else:
+                        channel_ok = False
+                except Exception:
+                    channel_ok = False
 
         # If this bot_id was already connected with an older client instance, replace it cleanly
         if bot_id in self.helper_bots:

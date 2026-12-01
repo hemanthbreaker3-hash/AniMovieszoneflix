@@ -118,7 +118,7 @@
   .p4u-back-btn {
     width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.16);
     background: rgba(15,18,28,.75); color: #fff; display: inline-flex; align-items: center; justify-content: center;
-    flex: 0 0 auto; cursor: pointer; backdrop-filter: blur(10px); text-decoration: none;
+    flex: 0 0 auto; cursor: pointer;  text-decoration: none;
   }
   .p4u-back-btn:hover { background: rgba(59,130,246,.35); border-color: rgba(59,130,246,.6); }
   .p4u-titles { min-width: 0; }
@@ -137,7 +137,7 @@
   .p4u-circle-btn {
     width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.16);
     background: rgba(15,18,28,.78); color: #f8fafc; display: inline-flex; align-items: center; justify-content: center;
-    cursor: pointer; backdrop-filter: blur(10px); transition: background .15s, border-color .15s, transform .12s;
+    cursor: pointer;  transition: background .15s, border-color .15s, transform .12s;
   }
   .p4u-circle-btn:hover { background: rgba(139,92,246,.35); border-color: rgba(139,92,246,.7); transform: scale(1.05); }
   .p4u-circle-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -156,7 +156,7 @@
   .p4u-ep-pill {
     padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18);
     background: rgba(15,18,28,.76); color: #fff; font-size: 12px; font-weight: 700;
-    cursor: pointer; backdrop-filter: blur(8px); transition: background .15s, border-color .15s;
+    cursor: pointer;  transition: background .15s, border-color .15s;
   }
   .p4u-ep-pill:hover:not(:disabled) { background: rgba(59,130,246,.3); border-color: rgba(59,130,246,.6); }
   .p4u-ep-pill:disabled { opacity: .42; cursor: not-allowed; color: #9ca3af; }
@@ -217,7 +217,7 @@
     max-height: min(58dvh, 340px); overflow-y: auto;
     background: rgba(12,15,24,.97); border: 1px solid rgba(139,92,246,.42);
     border-radius: 14px; padding: 6px; display: none; flex-direction: column; gap: 2px;
-    box-shadow: 0 18px 40px rgba(0,0,0,.7); backdrop-filter: blur(14px);
+    box-shadow: 0 18px 40px rgba(0,0,0,.7); 
   }
   .p4u-pop.open { display: flex; }
   .p4u-pop.quality-pop { right: 16px; bottom: 14px; }
@@ -329,7 +329,7 @@
 
   /* Polished Watch UI */
   .p4u-stage{border:1px solid rgba(99,102,241,.28)!important;box-shadow:0 24px 60px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset!important}
-  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;backdrop-filter:blur(12px)}
+  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;}
   .p4u-below-bar .p4u-ep-pill,.p4u-below-bar .p4u-up-btn{transition:transform .15s,background .15s,border-color .15s}
   .p4u-below-bar .p4u-ep-pill:hover:not(:disabled),.p4u-below-bar .p4u-up-btn:hover{transform:translateY(-1px);border-color:rgba(59,130,246,.55);background:rgba(30,41,66,.92)}
   .watch-info-card,.watch-side-card{background:linear-gradient(160deg,rgba(18,23,36,.95),rgba(11,15,24,.98))!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 14px 36px rgba(0,0,0,.42)}
@@ -539,7 +539,6 @@
   </aside>
 </div>
 
-<div class="toast" id="toast"><span id="toast-message">Done</span></div>
 
 <script>
 const SHORT_CODE = {{ file.short_code|tojson }};

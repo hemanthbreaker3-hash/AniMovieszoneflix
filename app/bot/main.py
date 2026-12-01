@@ -1266,7 +1266,7 @@ def _build_addbots_summary_and_kb() -> tuple[str, InlineKeyboardMarkup]:
             status_icon = "🟢" if b.get("connected") else "🔴"
             uname = f"@{b['username']}" if b.get("username") else b.get("first_name") or f"ID {b['bot_id']}"
             ch_ok = b.get("channel_ok")
-            ch_badge = " · ✅ Channel OK" if ch_ok is True else (" · ⚠️ Add to Storage Channel!" if ch_ok is False else "")
+            ch_badge = " · ✅ Channel OK" if ch_ok is True else (" · ⚠️ Private Channel: Add Bot as Member/Admin" if ch_ok is False else "")
             lines.append(f"{idx}. {status_icon} **{html.escape(uname)}** (`{b['bot_id']}`){ch_badge}")
         bots_text = "\n".join(lines)
     else:
@@ -1274,7 +1274,7 @@ def _build_addbots_summary_and_kb() -> tuple[str, InlineKeyboardMarkup]:
 
     channel_note = (
         f"📌 **Storage Channel (`CHANNEL_ID`):** `{settings.CHANNEL_ID}`\n"
-        "> *(Make sure every helper bot is added as an Admin in your storage channel so all bots stream in parallel!)*"
+        "> *(Public channels & groups work automatically with no admin needed! For private storage channels, add helper bots as members/admins.)*"
         if settings.CHANNEL_ID
         else "💡 **Tip:** Set `CHANNEL_ID` in `.env` and add your helper bots as admins in that channel so all helper bots can parallel-stream user uploads!"
     )
@@ -1661,7 +1661,7 @@ def register_handlers(bot):
 
         lines.append(f"\n🚀 **Total Active Download Booster Clients:** `{len(session_manager.get_all_clients())}`")
         if settings.CHANNEL_ID:
-            lines.append(f"📌 *Remember to add new helper bots as Admin in your storage channel (`{settings.CHANNEL_ID}`) for parallel multi-bot speed!*")
+            lines.append(f"📌 *Public channels/groups work automatically; if your storage channel (`{settings.CHANNEL_ID}`) is private, add helper bots as members/admins.*")
 
         await status_msg.edit_text(
             "\n".join(lines),

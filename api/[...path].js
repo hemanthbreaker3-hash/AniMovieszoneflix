@@ -717,7 +717,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     h1,h2,h3,h4,.brand-word{font-family:var(--font-display);font-weight:800;letter-spacing:-.02em}
     a{color:inherit;text-decoration:none} button,input,select{font:inherit} img{max-width:100%;display:block}
     .wrap{width:min(100% - 28px,var(--max));margin-inline:auto}
-    .topbar{position:sticky;top:0;z-index:80;backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3);
+    .topbar{position:sticky;top:0;z-index:80;
       background:rgba(7,9,14,.84);border-bottom:1px solid var(--line)}
     .topbar-inner{width:min(100% - 28px,var(--max));margin:auto;min-height:68px;display:flex;flex-wrap:wrap;
       align-items:center;justify-content:space-between;gap:12px;padding:8px 0}
@@ -793,7 +793,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
       .topbar-links a{padding:7px 11px;font-size:11px}.brand-word{font-size:.82rem;letter-spacing:.14em}.brand-mark{width:24px;height:32px}
     }
     #bg-portrait-wrap{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;background:#07090e}
-    .bg-portrait-layer{position:absolute;inset:0;background-size:cover;background-position:center 18%;opacity:0;transition:opacity 1.2s ease;filter:blur(2px) saturate(1.18);transform:scale(1.03)}
+    .bg-portrait-layer{position:absolute;inset:0;background-size:cover;background-position:center 18%;opacity:0;transition:opacity 1.2s ease;saturate(1.1);transform:scale(1.03)}
     .bg-portrait-layer.active{opacity:.24}
     #bg-portrait-scrim{position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 75% 45% at 15% 0%,rgba(139,92,246,.22),transparent 60%),radial-gradient(ellipse 65% 40% at 88% 10%,rgba(59,130,246,.18),transparent 58%),radial-gradient(ellipse 60% 40% at 50% 100%,rgba(239,68,68,.12),transparent 60%),linear-gradient(180deg,rgba(7,9,14,.76),rgba(7,9,14,.88) 55%,rgba(7,9,14,.96))}
 
@@ -823,7 +823,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     .poster-card .card-media{border-radius:14px!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 10px 24px rgba(0,0,0,.42)!important}
     .poster-card:hover .card-media{border-color:rgba(139,92,246,.6)!important;box-shadow:0 14px 30px rgba(59,130,246,.22)!important}
     .poster-card .card-badges{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none}
-    .poster-card .badge-quality{background:rgba(7,9,14,.84);color:#f8fafc;border:1px solid rgba(255,255,255,.24);border-radius:10px;padding:3px 8px;font-size:clamp(8.5px,2vw,10px);font-weight:800;letter-spacing:.03em;line-height:1.25;white-space:normal;word-break:break-word;max-width:100%;backdrop-filter:blur(6px)}
+    .poster-card .badge-quality{background:rgba(7,9,14,.84);color:#f8fafc;border:1px solid rgba(255,255,255,.24);border-radius:10px;padding:3px 8px;font-size:clamp(8.5px,2vw,10px);font-weight:800;letter-spacing:.03em;line-height:1.25;white-space:normal;word-break:break-word;max-width:100%;}
     .poster-card .badge-genre{background:linear-gradient(125deg,#3b82f6,#8b5cf6);color:#fff;border-radius:999px;padding:3px 10px;font-size:10px;font-weight:800;letter-spacing:.04em;box-shadow:0 4px 12px rgba(59,130,246,.32)}
     .poster-card .info{padding:8px 2px 2px!important;background:transparent!important}
     .poster-card .title{font-size:14px!important;font-weight:700!important;color:#f8fafc!important;margin-bottom:2px!important}
@@ -871,12 +871,12 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     .poster-card .badge-quality{
       background:rgba(7,9,14,.78);color:#f8fafc;border:1px solid rgba(255,255,255,.2);
       border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;letter-spacing:.04em;
-      backdrop-filter:blur(8px);white-space:nowrap;
+      white-space:nowrap;
     }
     .poster-card .badge-rating{
       background:rgba(7,9,14,.78);color:#fbbf24;border:1px solid rgba(251,191,36,.35);
       border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;letter-spacing:.02em;
-      backdrop-filter:blur(8px);white-space:nowrap;margin-left:auto;
+      white-space:nowrap;margin-left:auto;
     }
     .poster-card .info{
       padding:11px 13px 13px!important;display:flex!important;flex-direction:column!important;gap:6px!important;flex:1!important;background:transparent!important;
@@ -934,12 +934,12 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     .poster-card .badge-quality{
       background:rgba(7,9,14,.84);color:#f8fafc;border:1px solid rgba(255,255,255,.22);
       border-radius:8px;padding:4px 9px;font-size:11px;font-weight:800;letter-spacing:.05em;
-      backdrop-filter:blur(8px);white-space:nowrap;
+      white-space:nowrap;
     }
     .poster-card .badge-rating{
       background:rgba(7,9,14,.84);color:#fbbf24;border:1px solid rgba(251,191,36,.38);
       border-radius:8px;padding:4px 9px;font-size:11px;font-weight:800;letter-spacing:.02em;
-      backdrop-filter:blur(8px);white-space:nowrap;margin-left:auto;
+      white-space:nowrap;margin-left:auto;
     }
     .poster-card .info{
       padding:13px 15px 15px!important;display:flex!important;flex-direction:column!important;gap:8px!important;flex:1!important;background:transparent!important;
@@ -962,7 +962,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
 
     /* Polished Watch UI */
   .p4u-stage{border:1px solid rgba(99,102,241,.28)!important;box-shadow:0 24px 60px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset!important}
-  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;backdrop-filter:blur(12px)}
+  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;}
   .p4u-below-bar .p4u-ep-pill,.p4u-below-bar .p4u-up-btn{transition:transform .15s,background .15s,border-color .15s}
   .p4u-below-bar .p4u-ep-pill:hover:not(:disabled),.p4u-below-bar .p4u-up-btn:hover{transform:translateY(-1px);border-color:rgba(59,130,246,.55);background:rgba(30,41,66,.92)}
   .watch-info-card,.watch-side-card{background:linear-gradient(160deg,rgba(18,23,36,.95),rgba(11,15,24,.98))!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 14px 36px rgba(0,0,0,.42)}
@@ -1646,7 +1646,7 @@ function renderTitleHtml(page, cloudflareUrl, filestoreUsername = "") {
       border:1px solid rgba(139,92,246,.55);color:#f8fafc;
       font-size:12.5px;font-weight:800;letter-spacing:.02em;cursor:pointer;
       box-shadow:0 12px 30px rgba(0,0,0,.55),0 0 18px rgba(139,92,246,.22);
-      backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+      
       transition:transform .16s ease,border-color .16s ease,opacity .2s ease;
       touch-action:manipulation;
     }
@@ -2813,7 +2813,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   .p4u-back-btn {
     width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.16);
     background: rgba(15,18,28,.75); color: #fff; display: inline-flex; align-items: center; justify-content: center;
-    flex: 0 0 auto; cursor: pointer; backdrop-filter: blur(10px); text-decoration: none;
+    flex: 0 0 auto; cursor: pointer;  text-decoration: none;
   }
   .p4u-back-btn:hover { background: rgba(59,130,246,.35); border-color: rgba(59,130,246,.6); }
   .p4u-titles { min-width: 0; }
@@ -2832,7 +2832,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   .p4u-circle-btn {
     width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.16);
     background: rgba(15,18,28,.78); color: #f8fafc; display: inline-flex; align-items: center; justify-content: center;
-    cursor: pointer; backdrop-filter: blur(10px); transition: background .15s, border-color .15s, transform .12s;
+    cursor: pointer;  transition: background .15s, border-color .15s, transform .12s;
   }
   .p4u-circle-btn:hover { background: rgba(139,92,246,.35); border-color: rgba(139,92,246,.7); transform: scale(1.05); }
   .p4u-circle-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -2851,7 +2851,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   .p4u-ep-pill {
     padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18);
     background: rgba(15,18,28,.76); color: #fff; font-size: 12px; font-weight: 700;
-    cursor: pointer; backdrop-filter: blur(8px); transition: background .15s, border-color .15s;
+    cursor: pointer;  transition: background .15s, border-color .15s;
   }
   .p4u-ep-pill:hover:not(:disabled) { background: rgba(59,130,246,.3); border-color: rgba(59,130,246,.6); }
   .p4u-ep-pill:disabled { opacity: .42; cursor: not-allowed; color: #9ca3af; }
@@ -2912,7 +2912,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
     max-height: min(58dvh, 340px); overflow-y: auto;
     background: rgba(12,15,24,.97); border: 1px solid rgba(139,92,246,.42);
     border-radius: 14px; padding: 6px; display: none; flex-direction: column; gap: 2px;
-    box-shadow: 0 18px 40px rgba(0,0,0,.7); backdrop-filter: blur(14px);
+    box-shadow: 0 18px 40px rgba(0,0,0,.7); 
   }
   .p4u-pop.open { display: flex; }
   .p4u-pop.quality-pop { right: 16px; bottom: 14px; }
@@ -3024,7 +3024,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
 
   /* Polished Watch UI */
   .p4u-stage{border:1px solid rgba(99,102,241,.28)!important;box-shadow:0 24px 60px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset!important}
-  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;backdrop-filter:blur(12px)}
+  .p4u-below-bar{background:rgba(15,20,32,.78);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;}
   .p4u-below-bar .p4u-ep-pill,.p4u-below-bar .p4u-up-btn{transition:transform .15s,background .15s,border-color .15s}
   .p4u-below-bar .p4u-ep-pill:hover:not(:disabled),.p4u-below-bar .p4u-up-btn:hover{transform:translateY(-1px);border-color:rgba(59,130,246,.55);background:rgba(30,41,66,.92)}
   .watch-info-card,.watch-side-card{background:linear-gradient(160deg,rgba(18,23,36,.95),rgba(11,15,24,.98))!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 14px 36px rgba(0,0,0,.42)}
