@@ -214,6 +214,11 @@
       aspect-ratio:auto!important;height:82dvh!important;max-height:82dvh!important;
     }
   }
+  .p4u-stage .p4u-center-play{display:none!important}
+  .p4u-pop{z-index:50!important}
+  .ext-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ext-btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);font-size:12px;font-weight:700;transition:all .16s ease}
+  .ext-btn:hover{border-color:var(--accent-2);background:rgba(34,211,238,.12);transform:translateY(-1px)}
 </style>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
@@ -608,7 +613,7 @@ function togglePlay() {
   const m = getMediaEl();
   if (!m && !el) return;
   const target = m || el;
-  if (target.paused) {
+  if (target.paused !== false) {
     forceUnmuteActive();
     const p = (el && typeof el.play === 'function') ? el.play() : (target.play && target.play());
     if (p && p.catch) p.catch(() => {});
@@ -731,8 +736,10 @@ topSwBtn?.addEventListener('click', toggleSwitchPop);
 renderSwitchMenu();
 
 function androidIntent(url, pkg, mime) {
-  const u = new URL(url);
-  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':','')};action=android.intent.action.VIEW;type=${mime||'video/*'};package=${pkg};S.title=${encodeURIComponent(FILE_NAME || 'Video')};S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  try {
+    const u = new URL(url, window.location.origin);
+    return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':','')};action=android.intent.action.VIEW;type=${mime||'video/*'};package=${pkg};S.title=${encodeURIComponent(FILE_NAME || 'Video')};S.browser_fallback_url=${encodeURIComponent(u.toString())};end`;
+  } catch (_) { return url; }
 }
 
 (function initExternalPlayers(){
@@ -1137,10 +1144,25 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
       }
     }, 6500);
     (typeof mp.play === 'function' ? mp.play() : null)?.catch(() => {
-      try { mp.pause(); } catch (_) {}
-      mp.muted = false;
-      syncPlayUI();
-      hideLoading();
+      try {
+        mp.muted = true;
+        const p2 = mp.play && mp.play();
+        if (p2 && p2.then) {
+          p2.then(() => {
+            showToast('Playing muted — tap video to unmute');
+            const unmuteOnce = () => { forceUnmuteActive(); };
+            wrapper.addEventListener('pointerdown', unmuteOnce, { once: true, capture: true });
+          }).catch(() => {
+            mp.muted = false;
+            syncPlayUI();
+            hideLoading();
+          });
+        }
+      } catch (_) {
+        mp.muted = false;
+        syncPlayUI();
+        hideLoading();
+      }
     });
   } catch (_) {
     hideLoading();

@@ -14,7 +14,7 @@
   .pager-bar button:disabled{opacity:.38;cursor:not-allowed}
   .pager-bar button.active{background:linear-gradient(135deg,var(--accent),#e11d48);color:#fff;border-color:transparent;box-shadow:0 6px 18px rgba(255,42,75,.32)}
 
-  /* Hero Layout + Premiere Switcher */
+  /* Hero Layout + Spotlight Switcher */
   .hero-spotlight{justify-content:space-between;gap:20px;flex-wrap:wrap}
   .hero-thumbs{
     position:relative;z-index:2;display:flex;gap:10px;padding:0 clamp(20px,4vw,42px) clamp(20px,4vw,36px);
@@ -345,7 +345,7 @@ window.__INITIAL_CATEGORIES__ = {{ initial_categories|default([])|tojson }};
       const meta = document.getElementById('hero-meta');
       const cta = document.getElementById('hero-cta');
       if (bg) bg.style.backgroundImage = 'url("' + homeImageUrl(pick).replace(/"/g, '\\"') + '")';
-      if (title) title.textContent = pick.title || 'Featured Title';
+      if (title) title.textContent = pick.title || 'Untitled';
       const year = (pick.release_date || pick.first_air_date || '').toString().slice(0, 4);
       const kind = String(pick.media_type || '').toLowerCase() === 'tv' ? 'Series' : 'Movie';
       const genre = Array.isArray(pick.genres) && pick.genres.length ? pick.genres[0] : '';
@@ -368,7 +368,7 @@ window.__INITIAL_CATEGORIES__ = {{ initial_categories|default([])|tojson }};
           im.src = homeImageUrl(p);
           im.alt = p.title || 'Preview';
           const sp = document.createElement('span');
-          sp.textContent = p.title || 'Featured';
+          sp.textContent = p.title || 'Title';
           b.append(im, sp);
           b.onclick = () => {
             showSlide(i);
