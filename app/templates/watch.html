@@ -605,19 +605,23 @@ function bindPlayerEvents(el) {
 const centerPlayBtn = document.getElementById('centerPlayBtn');
 function togglePlay() {
   const el = activeEl();
-  if (!el) return;
-  if (el.paused) {
+  const m = getMediaEl();
+  if (!m && !el) return;
+  const target = m || el;
+  if (target.paused) {
     forceUnmuteActive();
-    const p = el.play(); if (p && p.catch) p.catch(() => {});
+    const p = (el && typeof el.play === 'function') ? el.play() : (target.play && target.play());
+    if (p && p.catch) p.catch(() => {});
   } else {
-    el.pause();
+    if (el && typeof el.pause === 'function') el.pause();
+    else if (target.pause) target.pause();
   }
 }
 centerPlayBtn?.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
 
 function syncPlayUI() {
-  const el = activeEl();
-  const playing = el && !el.paused && !el.ended;
+  const m = getMediaEl();
+  const playing = !!(m && !m.paused && !m.ended);
   wrapper.classList.toggle('is-playing', playing);
 }
 
@@ -817,26 +821,7 @@ document.getElementById('pcRetryBtn')?.addEventListener('click', (e) => {
   e.stopPropagation();
   stallRetries = 0; recoveryInFlight = false; clearStallWatch();
   if (!customElements.get('movi-player')) {
-    if (typeof window.__bootMoviPlayer === 'function') 
-// Save to Continue Watching list
-(function saveRecentWatched(){
-  try {
-    const key = 'amz_recent_watched_v1';
-    const list = JSON.parse(localStorage.getItem(key) || '[]').filter(x => x && x.code !== SHORT_CODE);
-    list.unshift({
-      code: SHORT_CODE,
-      slug: TITLE_SLUG,
-      title: {{ (title_page.title if title_page else file.filename)|tojson }},
-      group: {{ _cur_group_name|tojson }},
-      img: {{ (_bg if _bg else '/static/images/poster.jpg')|tojson }},
-      href: location.pathname + location.search,
-      ts: Date.now()
-    });
-    localStorage.setItem(key, JSON.stringify(list.slice(0, 8)));
-  } catch (_) {}
-})();
-
-window.__bootMoviPlayer();
+    if (typeof window.__bootMoviPlayer === 'function') window.__bootMoviPlayer();
     else showToast('Movi-Player is still loading — please wait a moment');
     return;
   }
@@ -1025,8 +1010,8 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
 
 function savePosition() {
   try {
-    const el = activeEl();
-    const t = Number(el && el.currentTime);
+    const m = getMediaEl();
+    const t = Number(m && m.currentTime);
     if (t && isFinite(t) && t > 2) localStorage.setItem(RESUME_KEY, String(t));
   } catch (_) {}
 }
@@ -1162,6 +1147,23 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     showToast('Movi-Player failed to load — tap Retry or use External Player');
   }
 };
+// Save to Continue Watching list
+(function saveRecentWatched(){
+  try {
+    const key = 'amz_recent_watched_v1';
+    const list = JSON.parse(localStorage.getItem(key) || '[]').filter(x => x && x.code !== SHORT_CODE);
+    list.unshift({
+      code: SHORT_CODE,
+      slug: TITLE_SLUG,
+      title: {{ (title_page.title if title_page else file.filename)|tojson }},
+      group: {{ _cur_group_name|tojson }},
+      img: {{ (_bg if _bg else '/static/images/poster.jpg')|tojson }},
+      href: location.pathname + location.search,
+      ts: Date.now()
+    });
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 8)));
+  } catch (_) {}
+})();
 window.__bootMoviPlayer();
 </script>
 {% endblock %}
