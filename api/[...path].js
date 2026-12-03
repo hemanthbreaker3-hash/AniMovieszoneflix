@@ -385,6 +385,8 @@ async function getSettingsState(db, req = null) {
     auto_player_redirect: runtime.auto_player_redirect === true,
     access_mode: runtime.access_mode || 'all',
     filestore_bot_username: fsUser,
+    miniapp_force: runtime.miniapp_force === true,
+    miniapp_bot_username: String(runtime.miniapp_bot_username || '').trim().replace(/^@+/, ''),
     base_url: cloudflareUrl || validPublicUrl(map.base_url) || vercelUrl || '',
     backend_url: cloudflareUrl || validPublicUrl(map.backend_url) || '',
     ngrok_url: cloudflareUrl,
@@ -971,6 +973,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
   .audio-track-select:focus,.audio-track-select:hover{border-color:#60a5fa}
 </style>
   ${headExtra}
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <div id="bg-portrait-wrap" aria-hidden="true">
@@ -1159,6 +1162,58 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
 })();
 </script>
 
+<script>
+(function initTelegramMiniApp(){
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    const inTelegram = !!(tg && tg.initData && String(tg.initData).length > 0);
+    if (inTelegram) {
+      tg.ready();
+      tg.expand();
+      try { tg.setHeaderColor('#07090e'); } catch (_) {}
+      try { tg.setBackgroundColor('#07090e'); } catch (_) {}
+      if (tg.BackButton) {
+        if (location.pathname !== '/' && location.pathname !== '') {
+          tg.BackButton.show();
+          tg.BackButton.onClick(() => {
+            if (history.length > 1) history.back();
+            else location.href = '/';
+          });
+        } else {
+          tg.BackButton.hide();
+        }
+      }
+      document.addEventListener('click', (e) => {
+        const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!a) return;
+        const href = a.getAttribute('href') || '';
+        if (/^https?:\/\/t\.me\//i.test(href) && typeof tg.openTelegramLink === 'function') {
+          e.preventDefault();
+          tg.openTelegramLink(href);
+        }
+      });
+      return;
+    }
+
+    // Outside Telegram Mini App: check if Force Mini App redirect is enabled
+    if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin')) return;
+    fetch('/api/site-settings', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(s => {
+        if (!s || !s.miniapp_force || !s.miniapp_bot_username) return;
+        const bot = String(s.miniapp_bot_username).replace(/^@+/, '').trim();
+        if (!bot) return;
+        const targetUrl = 'https://t.me/' + encodeURIComponent(bot) + '?start=web';
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#07090e;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif';
+        overlay.innerHTML = '<div style="font-size:20px;font-weight:800">Opening in Telegram Mini App…</div><div style="font-size:13px;color:#9aa3b5;max-width:340px">This website is available inside Telegram. Tap below if you are not redirected automatically.</div><a href="' + targetUrl + '" style="padding:12px 22px;border-radius:999px;background:linear-gradient(125deg,#3b82f6,#8b5cf6);color:#fff;font-weight:800;text-decoration:none">Open in Telegram</a>';
+        document.body.appendChild(overlay);
+        window.location.replace(targetUrl);
+      })
+      .catch(() => {});
+  } catch (_) {}
+})();
+</script>
 </body>
 </html>`;
 }

@@ -181,6 +181,8 @@ async def get_settings():
         'auto_player_redirect': doc.get('auto_player_redirect', False),
         'access_mode': doc.get('access_mode', 'all'),
         'filestore_bot_username': fs_user,
+        'miniapp_force': bool(doc.get('miniapp_force', False)),
+        'miniapp_bot_username': (doc.get('miniapp_bot_username') or '').strip().lstrip('@'),
         'base_url': cf_url or urls.get('base_url') or settings.BASE_URL,
         'backend_url': cf_url or urls.get('backend_url') or (settings.BACKEND_URL or ''),
         'ngrok_url': cf_url,
