@@ -691,7 +691,7 @@
       return;
     }
 
-    if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin')) return;
+    if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin') || new URLSearchParams(location.search).has('ext')) return;
     fetch('/api/site-settings', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
       .then(async (s) => {

@@ -986,3 +986,20 @@ async def miniapp_create_handoff(request: Request):
     except Exception:
         pass
     return {'code': code}
+
+
+@router.get('/api/m3u/{short_code}')
+async def download_m3u_playlist(short_code: str, request: Request):
+    from fastapi.responses import Response
+    from urllib.parse import quote
+    file_data = await files_col.find_one({'short_code': short_code})
+    fname = (file_data or {}).get('filename') or f'{short_code}.mkv'
+    base = str(request.base_url).rstrip('/')
+    stream_url = f"{base}/stream/{short_code}/{quote(str(fname))}"
+    m3u = f"#EXTM3U\n#EXTINF:-1,{fname}\n{stream_url}\n"
+    safe_name = re.sub(r'[^A-Za-z0-9._-]+', '_', str(fname).rsplit('.', 1)[0]) or short_code
+    return Response(
+        content=m3u,
+        media_type='audio/x-mpegurl',
+        headers={'Content-Disposition': f'attachment; filename="{safe_name}.m3u"'},
+    )

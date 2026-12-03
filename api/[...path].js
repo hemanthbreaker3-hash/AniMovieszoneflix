@@ -1264,7 +1264,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
       return;
     }
 
-    if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin')) return;
+    if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin') || new URLSearchParams(location.search).has('ext')) return;
     fetch('/api/site-settings', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
       .then(async (s) => {
@@ -3239,8 +3239,8 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
       <div class="watch-tools">
         ${downloadsEnabled ? `<a class="btn btn-accent" id="infoDlBtn" href="${escapeHtml(dlHref)}" download>⬇ Download</a>` : ''}
         ${fsUser ? `<a class="btn" id="tgBotBtn" href="https://t.me/${encodeURIComponent(fsUser)}?start=file_${encodeURIComponent(file.short_code)}" target="_blank" rel="noopener" style="background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;border:0">✈ Get in Telegram</a>` : (!downloadsEnabled ? `<a class="btn btn-accent" id="infoDlBtn" href="${escapeHtml(dlHref)}" target="_blank" rel="noopener">⬇ Download</a>` : '')}
-        <button type="button" class="btn" onclick="navigator.clipboard?.writeText(location.href).then(()=>showToast('Watch link copied!'))">Copy Watch Link</button>
-        <button type="button" class="btn" onclick="navigator.clipboard?.writeText(STREAM_URL).then(()=>showToast('Stream URL copied!'))">Copy Stream URL</button>
+        <button type="button" class="btn" onclick="copyTextSafe(location.href,'Watch link copied!')">Copy Watch Link</button>
+        <button type="button" class="btn" onclick="copyTextSafe(STREAM_URL,'Stream URL copied!')">Copy Stream URL</button>
       </div>
     </div>
   </div>
@@ -3553,68 +3553,136 @@ function androidIntent(url, pkg, mime) {
   return \`intent://\${u.host}\${u.pathname}\${u.search}#Intent;scheme=\${u.protocol.replace(':','')};action=android.intent.action.VIEW;type=\${mime||'video/*'};package=\${pkg};S.title=\${encodeURIComponent(FILE_NAME || 'Video')};S.browser_fallback_url=\${encodeURIComponent(url)};end\`;
 }
 
+function copyTextSafe(text, msg) {
+  const val = String(text || '');
+  if (!val) return;
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, val.length);
+      document.execCommand('copy');
+      ta.remove();
+      showToast(msg || 'Copied!');
+    } catch (_) {
+      showToast('Copy failed — long press URL to copy');
+    }
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(val).then(() => showToast(msg || 'Copied!')).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
 (function initExternalPlayers(){
   const ua = navigator.userAgent || '';
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
   const encodedUrl = encodeURIComponent(EXTERNAL_STREAM_URL);
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const inTgMiniApp = !!(tg && tg.initData && String(tg.initData).length > 0);
   const players = [];
 
   if (isAndroid) {
     players.push(
-      ['VLC', androidIntent(EXTERNAL_STREAM_URL, 'org.videolan.vlc', INTENT_MIME)],
-      ['MX Player', androidIntent(EXTERNAL_STREAM_URL, 'com.mxtech.videoplayer.ad', INTENT_MIME)],
-      ['MX Player Pro', androidIntent(EXTERNAL_STREAM_URL, 'com.mxtech.videoplayer.pro', INTENT_MIME)],
-      ['PLAYit', androidIntent(EXTERNAL_STREAM_URL, 'com.playit.videoplayer', INTENT_MIME)],
-      ['nPlayer', androidIntent(EXTERNAL_STREAM_URL, 'com.newin.nplayer.pro', INTENT_MIME)],
-      ['MPV', androidIntent(EXTERNAL_STREAM_URL, 'is.xyz.mpv', INTENT_MIME)]
+      ['vlc', 'VLC', androidIntent(EXTERNAL_STREAM_URL, 'org.videolan.vlc', INTENT_MIME)],
+      ['mx', 'MX Player', androidIntent(EXTERNAL_STREAM_URL, 'com.mxtech.videoplayer.ad', INTENT_MIME)],
+      ['mxpro', 'MX Player Pro', androidIntent(EXTERNAL_STREAM_URL, 'com.mxtech.videoplayer.pro', INTENT_MIME)],
+      ['playit', 'PLAYit', androidIntent(EXTERNAL_STREAM_URL, 'com.playit.videoplayer', INTENT_MIME)],
+      ['nplayer', 'nPlayer', androidIntent(EXTERNAL_STREAM_URL, 'com.newin.nplayer.pro', INTENT_MIME)],
+      ['mpv', 'MPV', androidIntent(EXTERNAL_STREAM_URL, 'is.xyz.mpv', INTENT_MIME)]
     );
   } else if (isIOS) {
     players.push(
-      ['VLC (iOS)', 'vlc-x-callback://x-callback-url/stream?url=' + encodedUrl],
-      ['Outplayer', 'outplayer://' + EXTERNAL_STREAM_URL],
-      ['nPlayer', 'nplayer-' + EXTERNAL_STREAM_URL],
-      ['Infuse', 'infuse://x-callback-url/play?url=' + encodedUrl]
+      ['vlc', 'VLC (iOS)', 'vlc-x-callback://x-callback-url/stream?url=' + encodedUrl],
+      ['outplayer', 'Outplayer', 'outplayer://' + EXTERNAL_STREAM_URL],
+      ['nplayer', 'nPlayer', 'nplayer-' + EXTERNAL_STREAM_URL],
+      ['infuse', 'Infuse', 'infuse://x-callback-url/play?url=' + encodedUrl]
     );
   } else {
     players.push(
-      ['VLC Desktop', 'vlc://' + EXTERNAL_STREAM_URL],
-      ['MPV Player', 'mpv://' + EXTERNAL_STREAM_URL],
-      ['PotPlayer', 'potplayer://' + EXTERNAL_STREAM_URL],
-      ['IINA (Mac)', 'iina://weblink?url=' + encodedUrl]
+      ['vlc', 'VLC Desktop', 'vlc://' + EXTERNAL_STREAM_URL],
+      ['mpv', 'MPV Player', 'mpv://' + EXTERNAL_STREAM_URL],
+      ['potplayer', 'PotPlayer', 'potplayer://' + EXTERNAL_STREAM_URL],
+      ['iina', 'IINA (Mac)', 'iina://weblink?url=' + encodedUrl]
     );
   }
 
   function addExtItem(label, href, onClick) {
     const a = document.createElement('a');
-    a.href = href || '#';
-    a.textContent = label;
+    a.href = href || '#'; a.textContent = label;
     if (onClick) a.onclick = (e) => { e.preventDefault(); onClick(); };
     lpList?.appendChild(a);
 
     const b = document.createElement('a');
-    b.className = 'ext-btn';
-    b.href = href || '#';
-    b.textContent = label;
+    b.className = 'ext-btn'; b.href = href || '#'; b.textContent = label;
     if (onClick) b.onclick = (e) => { e.preventDefault(); onClick(); };
     document.getElementById('sideExtGrid')?.appendChild(b);
   }
 
-  players.forEach(([label, href]) => addExtItem(label, href));
-  addExtItem('Download .M3U', '#m3u', () => {
-    const m3u = \`#EXTM3U\\n#EXTINF:-1,\${FILE_NAME || 'Stream'}\\n\${EXTERNAL_STREAM_URL}\\n\`;
+  players.forEach(([id, label, href]) => {
+    if (inTgMiniApp && typeof tg.openLink === 'function') {
+      const extLaunchUrl = PLAY_ORIGIN + '/watch/' + encodeURIComponent(SHORT_CODE)
+        + '?ext=' + encodeURIComponent(id)
+        + (TITLE_SLUG ? '&title=' + encodeURIComponent(TITLE_SLUG) : '')
+        + '&g=' + encodeURIComponent(String(GROUP_INDEX))
+        + '&b=' + encodeURIComponent(String(BUTTON_INDEX));
+      addExtItem(label, extLaunchUrl, () => {
+        lpPop?.classList.remove('open');
+        tg.openLink(extLaunchUrl, { try_instant_view: false });
+      });
+    } else {
+      addExtItem(label, href);
+    }
+  });
+
+  addExtItem('Download .M3U', PLAY_ORIGIN + '/api/m3u/' + encodeURIComponent(SHORT_CODE), () => {
+    lpPop?.classList.remove('open');
+    if (inTgMiniApp && typeof tg.openLink === 'function') {
+      tg.openLink(PLAY_ORIGIN + '/api/m3u/' + encodeURIComponent(SHORT_CODE), { try_instant_view: false });
+      showToast('Opening .M3U download in browser…');
+      return;
+    }
+    const m3u = '#EXTM3U\n#EXTINF:-1,' + (FILE_NAME || 'Stream') + '\n' + EXTERNAL_STREAM_URL + '\n';
     const blob = new Blob([m3u], { type: 'audio/x-mpegurl' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = (FILE_NAME || 'stream').replace(/\\.[^/.]+$/, '') + '.m3u';
+    a.href = url; a.download = (FILE_NAME || 'stream').replace(/\.[^/.]+$/, '') + '.m3u';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     showToast('M3U playlist downloaded — open with VLC/MPV');
   });
   addExtItem('Copy Stream URL', '#copy', () => {
-    navigator.clipboard?.writeText(EXTERNAL_STREAM_URL).then(() => showToast('External Stream URL copied!'));
+    lpPop?.classList.remove('open');
+    copyTextSafe(EXTERNAL_STREAM_URL, 'External Stream URL copied!');
   });
+
+  // If opened in system browser via ?ext=<playerId>, auto-launch & show direct tap button
+  try {
+    const extId = new URLSearchParams(window.location.search).get('ext');
+    if (extId) {
+      const match = players.find(p => p[0] === extId);
+      if (match) {
+        const [, pLabel, pHref] = match;
+        const bar = document.createElement('div');
+        bar.style.cssText = 'margin:12px 0;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,rgba(59,130,246,.22),rgba(139,92,246,.2));border:1px solid rgba(59,130,246,.45);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap';
+        const txt = document.createElement('div');
+        txt.innerHTML = '<strong>Opening in ' + pLabel + '…</strong><div style="font-size:12px;color:#cbd5e1">Tap the button if your player did not open automatically.</div>';
+        const btn = document.createElement('a');
+        btn.href = pHref;
+        btn.className = 'btn btn-accent';
+        btn.textContent = '🚀 Launch ' + pLabel;
+        bar.append(txt, btn);
+        wrapper?.parentNode?.insertBefore(bar, wrapper);
+        setTimeout(() => { try { window.location.href = pHref; } catch (_) {} }, 250);
+      }
+    }
+  } catch (_) {}
 })();
 
 lpBtn?.addEventListener('click', (e) => {
@@ -4585,6 +4653,22 @@ export default async function handler(req, res) {
     }
 
     
+
+
+    if (req.method === 'GET' && pathname.startsWith('/api/m3u/')) {
+      const code = pathname.slice('/api/m3u/'.length).split('/')[0];
+      const fileDoc = await db.collection('files').findOne({ short_code: code });
+      const fname = (fileDoc && fileDoc.filename) || `${code}.mkv`;
+      const origin = state.cloudflare_url || `https://${req.headers.host || 'localhost'}`;
+      const streamUrl = `${String(origin).replace(/\/+$/, '')}/stream/${encodeURIComponent(code)}/${encodeURIComponent(fname)}`;
+      const m3u = `#EXTM3U\n#EXTINF:-1,${fname}\n${streamUrl}\n`;
+      const safeName = String(fname).replace(/\.[^/.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '_') || code;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'audio/x-mpegurl; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}.m3u"`);
+      res.end(m3u);
+      return;
+    }
 
     if (req.method === 'POST' && pathname === '/api/miniapp/handoff') {
       let body = {};
