@@ -781,6 +781,13 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     .footer{text-align:center;color:#6f788c;font-size:12px;padding:24px 0 44px;border-top:1px solid var(--line);margin-top:32px}
     .footer strong{color:var(--muted);font-family:var(--font-display)}
     .muted{color:var(--muted)}
+
+    /* Enhanced Glassmorphic UI & Smooth Interactions */
+    .topbar{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 8px 28px rgba(0,0,0,.35)}
+    .topbar-links a.active{color:#fff;background:rgba(139,92,246,.22);border-color:rgba(139,92,246,.45)}
+    .btn,.btn-yellow,.chip,.ext-btn,.side-ep-btn{transition:transform .16s cubic-bezier(.22,1,.36,1),border-color .16s ease,background .16s ease,box-shadow .16s ease}
+    .btn:hover,.btn-yellow:hover{box-shadow:0 8px 22px rgba(139,92,246,.28)}
+
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border-radius:11px;
       border:1px solid var(--line-strong);background:var(--bg-card);color:var(--text);cursor:pointer;font-weight:700;font-size:13px}
     .btn:hover{border-color:rgba(34,211,238,.5);transform:translateY(-1px)}
@@ -1206,73 +1213,48 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
         }
       });
 
-      let gateEl = null;
-      function esc(s) {
-        return String(s || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-      }
-      function showFsubGate(missing, isLoading) {
-        if (!gateEl) {
-          gateEl = document.createElement('div');
-          gateEl.id = 'miniapp-fsub-gate';
-          gateEl.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#07090e;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif';
-          document.body.appendChild(gateEl);
-        }
-        if (isLoading) {
-          gateEl.innerHTML = '<div style="font-size:18px;font-weight:800">Checking Channel Membership…</div><div style="font-size:13px;color:#9aa3b5">Please wait a moment</div>';
-          return;
-        }
-        const linksHtml = (missing || []).map(m => {
-          const t = esc(m.title || 'Join Channel');
-          const u = esc(m.url || '');
-          return u ? '<a href="' + u + '" class="ma-join-link" style="display:block;width:100%;max-width:320px;padding:12px 18px;border-radius:12px;background:rgba(59,130,246,.16);border:1px solid rgba(59,130,246,.45);color:#e0f2fe;font-weight:800;text-decoration:none">📢 Join ' + t + '</a>' : '';
-        }).join('');
-        gateEl.innerHTML =
-          '<div style="font-size:21px;font-weight:900">🔒 Join Required</div>' +
-          '<div style="font-size:13.5px;color:#9aa3b5;max-width:340px;line-height:1.5">You must join the required channel(s)/group(s) below to use this website.</div>' +
-          '<div style="display:flex;flex-direction:column;gap:10px;width:100%;align-items:center;margin-top:4px">' + linksHtml + '</div>' +
-          '<button type="button" id="maFsubRetryBtn" style="margin-top:6px;padding:12px 24px;border-radius:999px;border:0;background:linear-gradient(125deg,#3b82f6,#8b5cf6);color:#fff;font-weight:800;cursor:pointer">🔄 I Joined — Check Again</button>';
-        gateEl.querySelectorAll('.ma-join-link').forEach(a => {
-          a.onclick = (e) => {
-            e.preventDefault();
-            const href = a.getAttribute('href');
-            if (href && typeof tg.openTelegramLink === 'function') tg.openTelegramLink(href);
-            else if (href) window.open(href, '_blank');
-          };
-        });
-        const retryBtn = document.getElementById('maFsubRetryBtn');
-        if (retryBtn) retryBtn.onclick = () => verifyMiniAppFsub(false);
+      async function buildCurrentPayload() {
+        const fullPath = (location.pathname || '/') + (location.search || '');
+        if (!fullPath || fullPath === '/') return 'web';
+        try {
+          const b64 = btoa(unescape(encodeURIComponent(fullPath))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          if (b64.length <= 60) return 'p_' + b64;
+          const hr = await fetch('/api/miniapp/handoff', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: fullPath }),
+          });
+          const hd = hr.ok ? await hr.json() : null;
+          if (hd && hd.code) return 'h_' + hd.code;
+        } catch (_) {}
+        return 'web';
       }
 
-      async function verifyMiniAppFsub(silentFirst) {
+      // Silent background FSub check: no overlay/links inside Mini App; redirect to bot /start if not joined
+      (async function checkFsubInBackground() {
         try {
-          if (!silentFirst) showFsubGate([], true);
           const sr = await fetch('/api/site-settings', { cache: 'no-store' });
           const st = sr.ok ? await sr.json() : null;
-          if (!st || !st.miniapp_fsub_enabled) {
-            if (gateEl) { gateEl.remove(); gateEl = null; }
-            return;
-          }
-          showFsubGate([], true);
+          if (!st || !st.miniapp_fsub_enabled) return;
           const r = await fetch('/api/miniapp/check-fsub', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ initData: tg.initData }),
           });
           const data = r.ok ? await r.json() : null;
-          if (data && data.ok === true) {
-            if (gateEl) { gateEl.remove(); gateEl = null; }
+          if (data && data.ok === true) return;
+          const bot = String((data && data.bot) || st.miniapp_bot_username || '').replace(/^@+/, '').trim();
+          if (!bot) return;
+          const payload = await buildCurrentPayload();
+          const botUrl = 'https://t.me/' + encodeURIComponent(bot) + '?start=' + encodeURIComponent(payload);
+          if (typeof tg.openTelegramLink === 'function') {
+            tg.openTelegramLink(botUrl);
+            setTimeout(() => { try { tg.close(); } catch (_) {} }, 250);
           } else {
-            showFsubGate((data && data.missing) || [], false);
+            window.location.replace(botUrl);
           }
-        } catch (_) {
-          showFsubGate([], false);
-        }
-      }
-
-      verifyMiniAppFsub(true);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && gateEl) verifyMiniAppFsub(false);
-      });
+        } catch (_) {}
+      })();
       return;
     }
 
