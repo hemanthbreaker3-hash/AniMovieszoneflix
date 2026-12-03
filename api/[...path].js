@@ -386,6 +386,7 @@ async function getSettingsState(db, req = null) {
     access_mode: runtime.access_mode || 'all',
     filestore_bot_username: fsUser,
     miniapp_force: runtime.miniapp_force === true,
+    miniapp_fsub_enabled: Boolean((Array.isArray(runtime.miniapp_fsub) && runtime.miniapp_fsub.length) || (Array.isArray(runtime.runtime_fsub) && runtime.runtime_fsub.length)),
     miniapp_bot_username: String(runtime.miniapp_bot_username || '').trim().replace(/^@+/, ''),
     base_url: cloudflareUrl || validPublicUrl(map.base_url) || vercelUrl || '',
     backend_url: cloudflareUrl || validPublicUrl(map.backend_url) || '',
@@ -1192,18 +1193,103 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
           tg.openTelegramLink(href);
         }
       });
+
+      let gateEl = null;
+      function esc(s) {
+        return String(s || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+      }
+      function showFsubGate(missing, isLoading) {
+        if (!gateEl) {
+          gateEl = document.createElement('div');
+          gateEl.id = 'miniapp-fsub-gate';
+          gateEl.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#07090e;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif';
+          document.body.appendChild(gateEl);
+        }
+        if (isLoading) {
+          gateEl.innerHTML = '<div style="font-size:18px;font-weight:800">Checking Channel Membership…</div><div style="font-size:13px;color:#9aa3b5">Please wait a moment</div>';
+          return;
+        }
+        const linksHtml = (missing || []).map(m => {
+          const t = esc(m.title || 'Join Channel');
+          const u = esc(m.url || '');
+          return u ? '<a href="' + u + '" class="ma-join-link" style="display:block;width:100%;max-width:320px;padding:12px 18px;border-radius:12px;background:rgba(59,130,246,.16);border:1px solid rgba(59,130,246,.45);color:#e0f2fe;font-weight:800;text-decoration:none">📢 Join ' + t + '</a>' : '';
+        }).join('');
+        gateEl.innerHTML =
+          '<div style="font-size:21px;font-weight:900">🔒 Join Required</div>' +
+          '<div style="font-size:13.5px;color:#9aa3b5;max-width:340px;line-height:1.5">You must join the required channel(s)/group(s) below to use this website.</div>' +
+          '<div style="display:flex;flex-direction:column;gap:10px;width:100%;align-items:center;margin-top:4px">' + linksHtml + '</div>' +
+          '<button type="button" id="maFsubRetryBtn" style="margin-top:6px;padding:12px 24px;border-radius:999px;border:0;background:linear-gradient(125deg,#3b82f6,#8b5cf6);color:#fff;font-weight:800;cursor:pointer">🔄 I Joined — Check Again</button>';
+        gateEl.querySelectorAll('.ma-join-link').forEach(a => {
+          a.onclick = (e) => {
+            e.preventDefault();
+            const href = a.getAttribute('href');
+            if (href && typeof tg.openTelegramLink === 'function') tg.openTelegramLink(href);
+            else if (href) window.open(href, '_blank');
+          };
+        });
+        const retryBtn = document.getElementById('maFsubRetryBtn');
+        if (retryBtn) retryBtn.onclick = () => verifyMiniAppFsub(false);
+      }
+
+      async function verifyMiniAppFsub(silentFirst) {
+        try {
+          if (!silentFirst) showFsubGate([], true);
+          const sr = await fetch('/api/site-settings', { cache: 'no-store' });
+          const st = sr.ok ? await sr.json() : null;
+          if (!st || !st.miniapp_fsub_enabled) {
+            if (gateEl) { gateEl.remove(); gateEl = null; }
+            return;
+          }
+          showFsubGate([], true);
+          const r = await fetch('/api/miniapp/check-fsub', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ initData: tg.initData }),
+          });
+          const data = r.ok ? await r.json() : null;
+          if (data && data.ok === true) {
+            if (gateEl) { gateEl.remove(); gateEl = null; }
+          } else {
+            showFsubGate((data && data.missing) || [], false);
+          }
+        } catch (_) {
+          showFsubGate([], false);
+        }
+      }
+
+      verifyMiniAppFsub(true);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && gateEl) verifyMiniAppFsub(false);
+      });
       return;
     }
 
-    // Outside Telegram Mini App: check if Force Mini App redirect is enabled
     if (location.pathname.startsWith('/panel') || location.pathname.startsWith('/admin')) return;
     fetch('/api/site-settings', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
-      .then(s => {
+      .then(async (s) => {
         if (!s || !s.miniapp_force || !s.miniapp_bot_username) return;
         const bot = String(s.miniapp_bot_username).replace(/^@+/, '').trim();
         if (!bot) return;
-        const targetUrl = 'https://t.me/' + encodeURIComponent(bot) + '?start=web';
+        const fullPath = (location.pathname || '/') + (location.search || '');
+        let payload = 'web';
+        if (fullPath && fullPath !== '/') {
+          try {
+            const b64 = btoa(unescape(encodeURIComponent(fullPath))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            if (b64.length <= 60) {
+              payload = 'p_' + b64;
+            } else {
+              const hr = await fetch('/api/miniapp/handoff', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: fullPath }),
+              });
+              const hd = hr.ok ? await hr.json() : null;
+              if (hd && hd.code) payload = 'h_' + hd.code;
+            }
+          } catch (_) {}
+        }
+        const targetUrl = 'https://t.me/' + encodeURIComponent(bot) + '?start=' + encodeURIComponent(payload);
         const overlay = document.createElement('div');
         overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#07090e;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif';
         overlay.innerHTML = '<div style="font-size:20px;font-weight:800">Opening in Telegram Mini App…</div><div style="font-size:13px;color:#9aa3b5;max-width:340px">This website is available inside Telegram. Tap below if you are not redirected automatically.</div><a href="' + targetUrl + '" style="padding:12px 22px;border-radius:999px;background:linear-gradient(125deg,#3b82f6,#8b5cf6);color:#fff;font-weight:800;text-decoration:none">Open in Telegram</a>';
@@ -4495,6 +4581,103 @@ export default async function handler(req, res) {
             { name: 'Series', slug: 'series' },
           ];
       sendJson(res, 200, { items });
+      return;
+    }
+
+    
+
+    if (req.method === 'POST' && pathname === '/api/miniapp/handoff') {
+      let body = {};
+      try { body = JSON.parse(await readRawBody(req) || '{}'); } catch {}
+      let path = String((body && body.path) || '/').trim();
+      if (!path.startsWith('/') || path.startsWith('//')) path = '/';
+      const code = crypto.randomBytes(4).toString('hex');
+      try {
+        await db.collection('miniapp_handoffs').insertOne({
+          _id: code,
+          path: path.slice(0, 512),
+          created_at: new Date(),
+        });
+      } catch {}
+      sendJson(res, 200, { code });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/miniapp/check-fsub') {
+      let body = {};
+      try { body = JSON.parse(await readRawBody(req) || '{}'); } catch {}
+      const initData = String((body && body.initData) || '').trim();
+      const runtime = (await db.collection('site_settings').findOne({ _id: 'runtime' })) || {};
+      let fsubList = Array.isArray(runtime.miniapp_fsub) && runtime.miniapp_fsub.length
+        ? runtime.miniapp_fsub
+        : (Array.isArray(runtime.runtime_fsub) ? runtime.runtime_fsub : []);
+      if (!fsubList.length) {
+        sendJson(res, 200, { ok: true, missing: [] });
+        return;
+      }
+      const tokens = [runtime.miniapp_bot_token, process.env.BOT_TOKEN].map((t) => String(t || '').trim()).filter(Boolean);
+      let uid = null;
+      let activeToken = tokens[0] || '';
+      try {
+        const sp = new URLSearchParams(initData);
+        const hashHex = sp.get('hash') || '';
+        sp.delete('hash');
+        const checkStr = Array.from(sp.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}=${v}`)
+          .join('\n');
+        for (const tok of tokens) {
+          const secret = crypto.createHmac('sha256', 'WebAppData').update(tok).digest();
+          const calc = crypto.createHmac('sha256', secret).update(checkStr).digest('hex');
+          if (hashHex && calc.length === hashHex.length && crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hashHex))) {
+            const u = JSON.parse(sp.get('user') || '{}');
+            if (u && u.id) { uid = Number(u.id); activeToken = tok; break; }
+          }
+        }
+      } catch {}
+      if (!uid || !activeToken) {
+        sendJson(res, 200, { ok: false, missing: [], reason: 'invalid_init_data' });
+        return;
+      }
+      const missing = [];
+      for (const rawCid of fsubList) {
+        const cid = String(rawCid || '').trim();
+        if (!cid) continue;
+        let joined = false;
+        for (const tok of tokens) {
+          try {
+            const r = await fetch(`https://api.telegram.org/bot${tok}/getChatMember?chat_id=${encodeURIComponent(cid)}&user_id=${uid}`);
+            const j = await r.json();
+            const st = String(j?.result?.status || '').toLowerCase();
+            if (j?.ok && (st === 'member' || st === 'administrator' || st === 'creator' || (st === 'restricted' && j?.result?.is_member))) {
+              joined = true;
+              break;
+            }
+          } catch {}
+        }
+        if (!joined) {
+          let title = `Channel ${cid}`;
+          let url = '';
+          for (const tok of tokens) {
+            try {
+              const r = await fetch(`https://api.telegram.org/bot${tok}/getChat?chat_id=${encodeURIComponent(cid)}`);
+              const j = await r.json();
+              if (j?.ok && j.result) {
+                title = j.result.title || (j.result.username ? `@${j.result.username}` : title);
+                url = j.result.username ? `https://t.me/${j.result.username}` : (j.result.invite_link || '');
+                if (!url) {
+                  const ir = await fetch(`https://api.telegram.org/bot${tok}/createChatInviteLink?chat_id=${encodeURIComponent(cid)}`);
+                  const ij = await ir.json();
+                  if (ij?.ok && ij.result?.invite_link) url = ij.result.invite_link;
+                }
+                if (url) break;
+              }
+            } catch {}
+          }
+          missing.push({ title, url });
+        }
+      }
+      sendJson(res, 200, { ok: missing.length === 0, missing });
       return;
     }
 

@@ -745,13 +745,40 @@ async def start_miniapp_client(token: str, username: str | None = None) -> dict:
 
         from cbgram.types import WebAppInfo
 
-        async def _send_miniapp_access(target_client, user_id: int, reply_target, is_edit: bool = False):
+        async def _resolve_miniapp_target_path(payload: str) -> str:
+            p = (payload or "").strip()
+            if not p or p == "web":
+                return ""
+            if p.startswith("p_"):
+                try:
+                    import base64
+                    b = p[2:]
+                    b += "=" * ((4 - len(b) % 4) % 4)
+                    decoded = base64.urlsafe_b64decode(b.encode("ascii")).decode("utf-8", errors="ignore")
+                    if decoded.startswith("/") and not decoded.startswith("//"):
+                        return decoded
+                except Exception:
+                    return ""
+            if p.startswith("h_"):
+                code = p[2:].strip()
+                if code:
+                    try:
+                        doc = await db.miniapp_handoffs.find_one({"_id": code})
+                        dp = str((doc or {}).get("path") or "")
+                        if dp.startswith("/") and not dp.startswith("//"):
+                            return dp
+                    except Exception:
+                        pass
+            return ""
+
+        async def _send_miniapp_access(target_client, user_id: int, reply_target, is_edit: bool = False, payload: str = ""):
             runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
-            fsub_list = runtime.get("miniapp_fsub") or []
+            fsub_list = runtime.get("miniapp_fsub") or runtime.get("runtime_fsub") or []
+            cb_data = f"miniapp:fsub:check:{payload}" if payload else "miniapp:fsub:check"
             if fsub_list:
                 from app.utils.fsub import check_custom_fsub_status
                 ok, invite_rows, body = await check_custom_fsub_status(
-                    target_client, user_id, fsub_list, callback_data="miniapp:fsub:check"
+                    target_client, user_id, fsub_list, callback_data=cb_data
                 )
                 if not ok:
                     kb = _kb(invite_rows) if invite_rows else None
@@ -773,7 +800,9 @@ async def start_miniapp_client(token: str, username: str | None = None) -> dict:
                     await reply_target.reply(msg, parse_mode=ParseMode.HTML)
                 return
 
-            kb = _kb([[InlineKeyboardButton("🌐 Click to Open Website", web_app=WebAppInfo(url=site_url))]])
+            target_path = await _resolve_miniapp_target_path(payload)
+            open_url = site_url.rstrip("/") + target_path if target_path else site_url
+            kb = _kb([[InlineKeyboardButton("🌐 Click to Open Website", web_app=WebAppInfo(url=open_url))]])
             txt = (
                 f"🎬 <b>{html.escape(settings.BRANDING)} Mini App</b>\n\n"
                 "Click the button below to open the website inside Telegram:"
@@ -788,19 +817,25 @@ async def start_miniapp_client(token: str, username: str | None = None) -> dict:
             user = message.from_user
             if not user or user.is_bot:
                 return
-            await _send_miniapp_access(c, user.id, message, is_edit=False)
+            payload = ""
+            parts = (message.text or "").split(maxsplit=1)
+            if len(parts) > 1 and parts[0].lower().startswith("/start"):
+                payload = parts[1].strip()
+            await _send_miniapp_access(c, user.id, message, is_edit=False, payload=payload)
 
-        @client.on_callback_query(filters.regex(r"^miniapp:fsub:check$"))
+        @client.on_callback_query(filters.regex(r"^miniapp:fsub:check(?::(.+))?$"))
         async def miniapp_fsub_check_cb(c, callback: CallbackQuery):
             user = callback.from_user
             if not user or user.is_bot:
                 return
+            payload = (callback.matches[0].group(1) or "").strip() if getattr(callback, "matches", None) else ""
+            cb_data = f"miniapp:fsub:check:{payload}" if payload else "miniapp:fsub:check"
             runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
-            fsub_list = runtime.get("miniapp_fsub") or []
+            fsub_list = runtime.get("miniapp_fsub") or runtime.get("runtime_fsub") or []
             if fsub_list:
                 from app.utils.fsub import check_custom_fsub_status
                 ok, invite_rows, body = await check_custom_fsub_status(
-                    c, user.id, fsub_list, callback_data="miniapp:fsub:check"
+                    c, user.id, fsub_list, callback_data=cb_data
                 )
                 if not ok:
                     try:
@@ -816,7 +851,7 @@ async def start_miniapp_client(token: str, username: str | None = None) -> dict:
                 await callback.answer("✅ Verified!", show_alert=False)
             except Exception:
                 pass
-            await _send_miniapp_access(c, user.id, callback.message, is_edit=True)
+            await _send_miniapp_access(c, user.id, callback.message, is_edit=True, payload=payload)
 
         await client.start()
         me = await client.get_me()
