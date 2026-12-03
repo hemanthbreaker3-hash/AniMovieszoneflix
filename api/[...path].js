@@ -782,7 +782,23 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
     .footer strong{color:var(--muted);font-family:var(--font-display)}
     .muted{color:var(--muted)}
 
-    /* Enhanced Glassmorphic UI & Smooth Interactions */
+    /* Enhanced Glassmorphic UI & Smooth Interactions
+
+    /* Streaming-Platform Card & Catalog Look */
+    .poster-card{border-radius:16px!important;background:linear-gradient(170deg,rgba(19,25,39,.96),rgba(9,12,20,.98))!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 12px 30px rgba(0,0,0,.42)!important}
+    .poster-card:hover{transform:translateY(-4px)!important;border-color:rgba(139,92,246,.55)!important;box-shadow:0 20px 44px rgba(0,0,0,.62),0 0 26px rgba(139,92,246,.2)!important}
+    .poster-card .card-media{position:relative;border-radius:14px 14px 0 0!important;border:0!important;box-shadow:none!important}
+    .poster-card .card-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 48%,rgba(7,9,14,.88) 100%);pointer-events:none;z-index:1}
+    .poster-card .card-top-badges{justify-content:flex-end!important;z-index:3!important}
+    .poster-card .badge-rating{background:rgba(10,14,22,.82)!important;backdrop-filter:blur(8px);border:1px solid rgba(251,191,36,.42)!important;color:#fbbf24!important;font-weight:800!important;border-radius:999px!important;padding:3px 9px!important}
+    .poster-card .play-hint{z-index:2!important}
+    .poster-card .info{padding:11px 13px 13px!important;gap:5px!important}
+    .poster-card .title{font-size:clamp(13.5px,2.1vw,15.5px)!important;font-weight:800!important;letter-spacing:-.01em!important;color:#f8fafc!important}
+    .poster-card .card-meta-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .poster-card .badge-genre{font-size:9.5px!important;padding:2px 8px!important;border-radius:999px!important;letter-spacing:.05em!important}
+    .search-bar{border-radius:999px!important;padding:5px 7px 5px 18px!important}
+    .search-bar button{border-radius:999px!important;padding:10px 20px!important}
+ */
     .topbar{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 8px 28px rgba(0,0,0,.35)}
     .topbar-links a.active{color:#fff;background:rgba(139,92,246,.22);border-color:rgba(139,92,246,.45)}
     .btn,.btn-yellow,.chip,.ext-btn,.side-ep-btn{transition:transform .16s cubic-bezier(.22,1,.36,1),border-color .16s ease,background .16s ease,box-shadow .16s ease}
@@ -1461,16 +1477,16 @@ window.__INITIAL_CATEGORIES__ = ${safeJsonForScript(initialCategories)};
       const media = document.createElement('div');
       media.className = 'card-media';
       const play = document.createElement('div'); play.className = 'play-hint'; play.innerHTML = '<span>▶</span>';
-      const topBadges = document.createElement('div');
-      topBadges.className = 'card-top-badges';
-      const qPill = document.createElement('span'); qPill.className = 'badge-quality'; qPill.textContent = '1080P';
-      topBadges.appendChild(qPill);
       const rVal = Number(p && p.rating);
       if (Number.isFinite(rVal) && rVal > 0) {
+        const topBadges = document.createElement('div');
+        topBadges.className = 'card-top-badges';
         const rPill = document.createElement('span'); rPill.className = 'badge-rating'; rPill.textContent = '★ ' + rVal.toFixed(1);
         topBadges.appendChild(rPill);
+        media.append(img, play, topBadges);
+      } else {
+        media.append(img, play);
       }
-      media.append(img, play, topBadges);
       const info = document.createElement('div');
       info.className = 'info';
       const t = document.createElement('div');
