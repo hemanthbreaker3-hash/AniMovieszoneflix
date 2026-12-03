@@ -216,7 +216,7 @@
     }
   }
   .p4u-stage .p4u-center-play{display:none!important}
-  .p4u-pop{z-index:50!important}
+  .p4u-pop{z-index:80!important;max-height:72%;overflow-y:auto;-webkit-overflow-scrolling:touch}
   .ext-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   @media(min-width:961px){.watch-side{position:sticky;top:88px}}
   .ext-btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);font-size:12px;font-weight:700;transition:all .16s ease}
@@ -531,7 +531,7 @@ function bindPlayerEvents(el) {
   }, { once: true });
 }
 
-// Hide / Show Controls
+// Hide / Show Controls (explicit Hide/Show buttons + tap to restore when hidden)
 (function setupTapToggle(){
   let visible = true;
   const belowHideBtn = document.getElementById('pcHideCtrlBtn');
@@ -588,17 +588,7 @@ function bindPlayerEvents(el) {
     if (!visible) {
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
       setVisible(true);
-      return;
     }
-    const path = (typeof e.composedPath === 'function') ? e.composedPath() : [e.target];
-    const hitControl = path.some(node => {
-      if (!node || node.nodeType !== 1 || !node.matches) return false;
-      return node.matches('button, a, input, select, [role="button"], [role="menuitem"], [role="option"], [role="slider"], [role="menu"], [role="listbox"], [part*="control"], [part*="bar"], [part*="progress"], [part*="menu"], [part*="slider"], .p4u-pop, .p4u-top');
-    });
-    if (hitControl) return;
-    const rect = wrapper.getBoundingClientRect();
-    if (e.clientY && rect.height > 140 && (e.clientY > rect.bottom - 88 || e.clientY < rect.top + 64)) return;
-    setVisible(false);
   }, true);
 })();
 
@@ -627,12 +617,21 @@ function syncPlayUI() {
 
 // Below-bar Skip & Speed controls
 document.getElementById('pcSeekBackBtn')?.addEventListener('click', () => {
-  const el = getMediaEl();
-  if (el) try { el.currentTime = Math.max(0, (Number(el.currentTime) || 0) - 10); } catch (_) {}
+  const el = activeEl(); const m = getMediaEl();
+  const cur = Number((el && el.currentTime) || (m && m.currentTime) || 0);
+  const next = Math.max(0, cur - 10);
+  try { if (el) el.currentTime = next; } catch (_) {}
+  try { if (m && m !== el) m.currentTime = next; } catch (_) {}
+  showToast('-10s');
 });
 document.getElementById('pcSeekFwdBtn')?.addEventListener('click', () => {
-  const el = getMediaEl();
-  if (el) try { el.currentTime = Math.min(Number(el.duration) || 1e9, (Number(el.currentTime) || 0) + 10); } catch (_) {}
+  const el = activeEl(); const m = getMediaEl();
+  const cur = Number((el && el.currentTime) || (m && m.currentTime) || 0);
+  const dur = Number((el && el.duration) || (m && m.duration) || 1e9);
+  const next = Math.min(dur, cur + 10);
+  try { if (el) el.currentTime = next; } catch (_) {}
+  try { if (m && m !== el) m.currentTime = next; } catch (_) {}
+  showToast('+10s');
 });
 document.getElementById('pcSpeedSelect')?.addEventListener('change', (e) => {
   setPlaybackSpeed(e.target.value);
@@ -709,6 +708,8 @@ function toggleSwitchPop(e) {
   renderSwitchMenu();
   swPop?.classList.toggle('open');
 }
+swPop?.addEventListener('click', (e) => e.stopPropagation());
+lpPop?.addEventListener('click', (e) => e.stopPropagation());
 swBtn?.addEventListener('click', toggleSwitchPop);
 topSwBtn?.addEventListener('click', toggleSwitchPop);
 renderSwitchMenu();
@@ -858,10 +859,24 @@ lpBtn?.addEventListener('click', (e) => {
 
 document.getElementById('pcDownloadBtn')?.addEventListener('click', (e) => {
   e.stopPropagation();
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData && typeof tg.openLink === 'function') {
+    tg.openLink(DL_URL, { try_instant_view: false });
+    showToast(DOWNLOADS_ENABLED ? 'Opening download in browser…' : 'Opening Telegram bot…');
+    return;
+  }
   const a = document.createElement('a'); a.href = DL_URL;
   if (DOWNLOADS_ENABLED) a.setAttribute('download', ''); else a.target = '_blank';
   a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
   showToast(DOWNLOADS_ENABLED ? 'Download started' : 'Opening Telegram bot…');
+});
+document.getElementById('infoDlBtn')?.addEventListener('click', (e) => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData && typeof tg.openLink === 'function') {
+    e.preventDefault();
+    tg.openLink(DL_URL, { try_instant_view: false });
+    showToast('Opening download in browser…');
+  }
 });
 
 document.getElementById('pcFitBtn')?.addEventListener('click', (e) => {
@@ -891,13 +906,18 @@ document.getElementById('pcRetryBtn')?.addEventListener('click', (e) => {
 
 document.getElementById('pcShareBtn')?.addEventListener('click', (e) => {
   e.stopPropagation();
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData && typeof tg.openTelegramLink === 'function') {
+    tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(location.href) + '&text=' + encodeURIComponent(document.title || 'Watch'));
+    return;
+  }
   if (navigator.share) {
     navigator.share({ title: document.title, url: location.href }).catch((err) => {
       if (err && err.name === 'AbortError') return;
-      navigator.clipboard?.writeText(location.href).then(() => showToast('Link copied!'));
+      copyTextSafe(location.href, 'Link copied!');
     });
-  } else if (navigator.clipboard) {
-    navigator.clipboard.writeText(location.href).then(() => showToast('Link copied!'));
+  } else {
+    copyTextSafe(location.href, 'Link copied!');
   }
 });
 
@@ -915,9 +935,34 @@ function syncFullscreenUI() {
   if (topFsIcon) topFsIcon.innerHTML = path;
   if (topFsBtn) topFsBtn.title = isFull ? 'Exit Fullscreen' : 'Fullscreen';
 }
-function enterPseudoFullscreen() { wrapper.classList.add('is-pseudo-fs'); document.body.classList.add('p4u-fs-lock'); syncFullscreenUI(); }
-function exitPseudoFullscreen() { wrapper.classList.remove('is-pseudo-fs'); document.body.classList.remove('p4u-fs-lock'); syncFullscreenUI(); }
+function enterPseudoFullscreen() {
+  wrapper.classList.add('is-pseudo-fs');
+  document.body.classList.add('p4u-fs-lock');
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.initData) {
+      if (typeof tg.requestFullscreen === 'function') tg.requestFullscreen();
+      else if (typeof tg.expand === 'function') tg.expand();
+    }
+  } catch (_) {}
+  syncFullscreenUI();
+}
+function exitPseudoFullscreen() {
+  wrapper.classList.remove('is-pseudo-fs');
+  document.body.classList.remove('p4u-fs-lock');
+  try {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.initData && typeof tg.exitFullscreen === 'function') tg.exitFullscreen();
+  } catch (_) {}
+  syncFullscreenUI();
+}
 function toggleFullscreen() {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.initData) {
+    if (wrapper.classList.contains('is-pseudo-fs')) exitPseudoFullscreen();
+    else enterPseudoFullscreen();
+    return;
+  }
   const nativeActive = document.fullscreenElement || document.webkitFullscreenElement;
   if (nativeActive) {
     const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
