@@ -23,10 +23,19 @@ if [ "$ACCESS_MODE" = "auto" ]; then
     ACCESS_MODE="sudo"
   elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     ACCESS_MODE="nonroot"
+  elif ! command -v sudo >/dev/null 2>&1; then
+    warn "sudo is not installed; automatically switching to nonroot mode."
+    ACCESS_MODE="nonroot"
+  elif sudo -n true >/dev/null 2>&1; then
+    ACCESS_MODE="sudo"
   else
     SUDO_TEST_OUT="$(sudo -n true 2>&1 || true)"
-    if ! command -v sudo >/dev/null 2>&1 || printf '%s' "$SUDO_TEST_OUT" | grep -qiE 'not in the sudoers|may not run sudo|not allowed to execute'; then
+    USER_GROUPS="$(id -nG 2>/dev/null || true)"
+    if printf '%s' "$SUDO_TEST_OUT" | grep -qiE 'not in the sudoers|may not run sudo|not allowed to execute'; then
       warn "No sudoers access detected; automatically switching to nonroot mode."
+      ACCESS_MODE="nonroot"
+    elif ! printf '%s' "$USER_GROUPS" | grep -qwE 'sudo|wheel|admin|root'; then
+      warn "Current user ($(id -un)) is not in sudo/wheel/admin group; automatically switching to nonroot mode."
       ACCESS_MODE="nonroot"
     else
       ACCESS_MODE="sudo"
