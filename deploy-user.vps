@@ -18,20 +18,6 @@ PROJECT_SLUG="${PROJECT_SLUG:-app}"
 mkdir -p "$HOME/.local/bin" "$SCRIPT_DIR/logs"
 export PATH="$HOME/.local/bin:$PATH"
 
-# 0. Stop any previous user-local instance FIRST so its port is freed before port selection
-PID_FILE="$SCRIPT_DIR/.user-bot.pid"
-LOG_FILE="$SCRIPT_DIR/logs/user-bot.log"
-if [ -f "$PID_FILE" ]; then
-  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
-  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-    info "Stopping previous user-local instance (PID $OLD_PID)..."
-    kill "$OLD_PID" 2>/dev/null || true
-    sleep 2
-    kill -9 "$OLD_PID" 2>/dev/null || true
-  fi
-  rm -f "$PID_FILE"
-fi
-
 # 1. Auto-create minimal config.py if missing
 if [ ! -f config.py ]; then
   info "Creating minimal config.py..."
@@ -100,7 +86,7 @@ if ! command -v rclone >/dev/null 2>&1; then
   TMP_RC="/tmp/${PROJECT_SLUG}-rclone.zip"
   if _dl "https://downloads.rclone.org/rclone-current-linux-${ARCH_RC}.zip" "$TMP_RC"; then
     python3 - << PY_RC
-import os, shutil, zipfile
+import os, shutil, zipfile, pathlib
 z = zipfile.ZipFile("$TMP_RC")
 for n in z.namelist():
     if n.endswith("/rclone"):
@@ -171,15 +157,6 @@ def parse_kv(path):
         res[k] = v
     return res
 
-def norm_dns(raw):
-    v = str(raw or '').strip().lower()
-    if v in ('duck', 'duckdns', 'duckdns.org'): return 'duckdns'
-    if v in ('dynu', 'dyno', 'dynu.com', 'dynu.net'): return 'dynu'
-    if v in ('dyn6', 'dynv6', 'dynv6.com', 'dynv6.net'): return 'dyn6'
-    if v in ('both', 'all'): return 'both'
-    if v in ('none', 'off', 'disabled', 'false', '0'): return 'none'
-    return 'auto' if not v else v
-
 def port_in_use(port_num):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
@@ -189,6 +166,7 @@ def port_in_use(port_num):
             return True
 
 merged = {}
+# Layer 1: config.py (simple KEY = "VAL" assignments if present)
 cfg_p = pathlib.Path('config.py')
 if cfg_p.exists():
     for raw in cfg_p.read_text(encoding='utf-8', errors='ignore').splitlines():
@@ -200,14 +178,17 @@ if cfg_p.exists():
             elif re.fullmatch(r'\d+', v):
                 merged[k] = v
 
+# Layer 2: .env.example defaults then .env
 merged.update(parse_kv(pathlib.Path('.env.example')))
 merged.update(parse_kv(pathlib.Path('.env')))
 
+# Layer 3: exported shell variables (always win)
 for k, v in os.environ.items():
     if v != '' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k):
-        if k in merged or k in ('API_ID','APP_ID','TELEGRAM_API','API_HASH','TELEGRAM_HASH','BOT_TOKEN','OWNER_ID','MONGODB_URI','DATABASE_URI','DATABASE_URL','DATABASE_NAME','PORT','BASE_URL_PORT','CMD_SUFFIX','cmd_suffix','SESSIONS','TMDB_API_KEY','TUNNEL_PROVIDER','DNS_PROVIDER','dns','DUCKDNS_DOMAIN','DUCKDNS_TOKEN','DYNV6_ZONE','DYNV6_TOKEN','DYNU_HOST','DYNU_KEY'):
+        if k in merged or k in ('API_ID','APP_ID','TELEGRAM_API','API_HASH','TELEGRAM_HASH','BOT_TOKEN','OWNER_ID','MONGODB_URI','DATABASE_URI','DATABASE_URL','DATABASE_NAME','PORT','BASE_URL_PORT','CMD_SUFFIX','cmd_suffix','SESSIONS','TMDB_API_KEY','TUNNEL_PROVIDER','DNS_PROVIDER','dns','DUCKDNS_DOMAIN','DUCKDNS_TOKEN','DYNV6_ZONE','DYNV6_TOKEN'):
             merged[k] = v
 
+# Normalize aliases
 api_id = merged.get('API_ID') or merged.get('APP_ID') or merged.get('TELEGRAM_API') or ''
 if api_id:
     merged['API_ID'] = api_id
@@ -227,23 +208,16 @@ cmd_sfx = merged.get('CMD_SUFFIX') or merged.get('cmd_suffix') or ''
 if cmd_sfx:
     merged['CMD_SUFFIX'] = cmd_sfx
 
-if merged.get('dns') or os.environ.get('dns'):
-    merged['DNS_PROVIDER'] = norm_dns(os.environ.get('dns') or merged.get('dns'))
-elif merged.get('DNS_PROVIDER'):
-    merged['DNS_PROVIDER'] = norm_dns(merged.get('DNS_PROVIDER'))
-
-if merged.get('REDIS_URL') == 'redis://redis:6379/0':
-    merged['REDIS_URL'] = 'redis://127.0.0.1:6379/0'
-
 if not merged.get('ADMIN_PANEL_TOKEN') or merged.get('ADMIN_PANEL_TOKEN') == 'replace-with-a-long-random-secret':
     merged['ADMIN_PANEL_TOKEN'] = secrets.token_urlsafe(32)
 
+# Port selection: auto-assign free port if 8080 is already in use (unless explicitly set)
 explicit = os.environ.get('EXPLICIT_PORT_SET') == '1'
-raw_port = merged.get('BASE_URL_PORT') or merged.get('PORT') or '8000'
+raw_port = merged.get('BASE_URL_PORT') or merged.get('PORT') or '8080'
 try:
     port_num = int(raw_port)
 except ValueError:
-    port_num = 8000
+    port_num = 8080
 
 if not explicit and port_in_use(port_num):
     cand = 8080 if port_num != 8080 else 8081
@@ -267,7 +241,7 @@ def write_env_file(path, data):
 
 write_env_file(pathlib.Path('.env'), merged)
 write_env_file(pathlib.Path('.cdmlx-user.env'), merged)
-print(f"Configured .env and .cdmlx-user.env (PORT={port_num}, DNS_PROVIDER={merged.get('DNS_PROVIDER', 'auto')})")
+print(f"Configured .env and .cdmlx-user.env (PORT={port_num})")
 PY_ENV
 
 # 5. Generate run-user.sh
@@ -290,18 +264,31 @@ elif [ -f "$SCRIPT_DIR/.env" ]; then
 fi
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/venv/bin/activate"
-exec python -m uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-${BASE_URL_PORT:-8000}}"
+exec python -m uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-${BASE_URL_PORT:-8080}}"
 EOF_RUN
 chmod +x "$SCRIPT_DIR/run-user.sh"
 
-# 6. Start in background with nohup + PID/log tracking
+# 6. Stop existing background process if running and start fresh with nohup
+PID_FILE="$SCRIPT_DIR/.user-bot.pid"
+LOG_FILE="$SCRIPT_DIR/logs/user-bot.log"
+if [ -f "$PID_FILE" ]; then
+  OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+    info "Stopping previous user-local instance (PID $OLD_PID)..."
+    kill "$OLD_PID" 2>/dev/null || true
+    sleep 2
+    kill -9 "$OLD_PID" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE"
+fi
+
 info "Starting application in background via ./run-user.sh ..."
-nohup bash "$SCRIPT_DIR/run-user.sh" > "$LOG_FILE" 2>&1 &
+nohup "$SCRIPT_DIR/run-user.sh" > "$LOG_FILE" 2>&1 &
 NEW_PID="$!"
 echo "$NEW_PID" > "$PID_FILE"
 
 PORT_VAL="$(grep -E '^PORT=' "$SCRIPT_DIR/.cdmlx-user.env" | head -n1 | cut -d= -f2- | tr -d '"')"
-PORT_VAL="${PORT_VAL:-8000}"
+PORT_VAL="${PORT_VAL:-8080}"
 HEALTH_URL="http://127.0.0.1:${PORT_VAL}/health"
 
 info "Waiting for health check at $HEALTH_URL (PID $NEW_PID)..."
@@ -320,40 +307,7 @@ for _ in $(seq 1 30); do
 done
 
 if [ "$OK" -eq 1 ]; then
-  info "User-local deployment is healthy! PID: $NEW_PID | Local: http://127.0.0.1:${PORT_VAL} | Logs: $LOG_FILE"
-  # Sync Dynu / DuckDNS / Dynv6 & show active public URLs
-  (
-    set -a
-    # shellcheck disable=SC1091
-    source "$SCRIPT_DIR/.cdmlx-user.env"
-    set +a
-    "$SCRIPT_DIR/venv/bin/python" - << 'PY_URLS' || true
-import asyncio, pathlib
-from app.utils.dynu import is_dynu_enabled_for_deployment, sync_activate
-from app.utils.duckdns import is_duckdns_enabled_for_deployment, sync_and_activate_duckdns
-from app.utils.dynv6 import is_dynv6_enabled_for_deployment, sync_and_activate_dynv6
-
-async def main():
-    if is_dynu_enabled_for_deployment():
-        ok, msg, ip, url, reach = await sync_activate()
-        if url: print(f"[USER-DEPLOY] Dynu URL: {url} (reachable={reach}, ip={ip})")
-    if is_duckdns_enabled_for_deployment():
-        ok, msg, ip, url, reach = await sync_and_activate_duckdns()
-        if url: print(f"[USER-DEPLOY] DuckDNS URL: {url} (reachable={reach}, ip={ip})")
-    if is_dynv6_enabled_for_deployment():
-        ok, msg, ip, url, reach = await sync_and_activate_dynv6()
-        if url: print(f"[USER-DEPLOY] Dynv6 URL: {url} (reachable={reach}, ip={ip})")
-    for p in (pathlib.Path("cloudflared-quick-tunnel.log"), pathlib.Path("/tmp/cloudflared-quick-tunnel.log")):
-        if p.exists():
-            import re
-            m = re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", p.read_text(errors="ignore"))
-            if m:
-                print(f"[USER-DEPLOY] Cloudflare Quick Tunnel: {m[-1]}")
-                break
-
-asyncio.run(main())
-PY_URLS
-  )
+  info "User-local deployment is healthy! PID: $NEW_PID | Port: $PORT_VAL | Logs: $LOG_FILE"
 else
   warn "Health check timed out; process is still running (PID $NEW_PID). Tail logs with: tail -f $LOG_FILE"
 fi

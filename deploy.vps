@@ -60,8 +60,7 @@ if [ "$ACCESS_MODE" = "nonroot" ]; then
     info "ACCESS=nonroot: using rootless/user-accessible Docker without sudo."
   else
     info "ACCESS=nonroot: Docker unavailable without sudo; launching user-local deployment (./deploy-user.vps)..."
-    chmod +x ./deploy-user.vps 2>/dev/null || true
-    exec bash ./deploy-user.vps "$@"
+    exec ./deploy-user.vps "$@"
   fi
 fi
 
