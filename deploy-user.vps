@@ -283,7 +283,7 @@ if [ -f "$PID_FILE" ]; then
 fi
 
 info "Starting application in background via ./run-user.sh ..."
-nohup "$SCRIPT_DIR/run-user.sh" > "$LOG_FILE" 2>&1 &
+nohup bash "$SCRIPT_DIR/run-user.sh" > "$LOG_FILE" 2>&1 &
 NEW_PID="$!"
 echo "$NEW_PID" > "$PID_FILE"
 
