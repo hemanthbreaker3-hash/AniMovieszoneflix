@@ -447,11 +447,11 @@ _TRACKS_CACHE_TTL = 600.0
 async def _get_file_cached(short_code: str):
     now = time.monotonic()
     hit = _FILE_META_CACHE.get(short_code)
-    if hit and (now - hit[1]) < 60.0:
+    if hit and (now - hit[1]) < 120.0:
         return hit[0]
     doc = await files_col.find_one({"short_code": short_code})
     if doc:
-        if len(_FILE_META_CACHE) > 5000:
+        if len(_FILE_META_CACHE) > 20000:
             for k in list(_FILE_META_CACHE.keys())[:1500]:
                 _FILE_META_CACHE.pop(k, None)
         _FILE_META_CACHE[short_code] = (doc, now)
@@ -480,7 +480,7 @@ async def stream_file(request: Request, short_code: str, extra_name: str = ""):
     if request.url.path.startswith("/stream/") and runtime.get("streaming_enabled") is False:
         raise HTTPException(status_code=403, detail="Streaming is currently disabled")
 
-    file_data = await files_col.find_one({"short_code": short_code})
+    file_data = await _get_file_cached(short_code)
     if not file_data:
         raise HTTPException(status_code=404, detail="File not found")
 

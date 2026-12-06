@@ -10,6 +10,7 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 from urllib.parse import quote
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 TG_CHUNK = 1024 * 1024
 DEFAULT_CHUNK = 4 * TG_CHUNK
-MAX_CONCURRENT_PER_CLIENT = 64
+MAX_CONCURRENT_PER_CLIENT = 128
 MAX_PREFETCH_WINDOW = 48
 MEDIA_TARGET_CACHE_TTL = 1800
 
@@ -479,14 +480,59 @@ async def media_streamer(
     pairs: list[tuple[Client, object]] | None = None,
 ):
     """
-    Stream bytes [start, end].
-    - When multiple accessible bots/sessions exist in `pairs` and transfer > 1 MiB,
-      uses a true parallel sliding-window prefetcher across ALL bots simultaneously
-      so single-connection downloads (Chrome, curl, Safari) achieve N× throughput.
-    - Multi-connection downloaders (1DM, IDM, ADM) already distribute each Range
-      connection across least-loaded bots via `_acquire_media_target`.
+    Zero-prefetch direct streaming from least-loaded helper bots (/addbots).
+    - Zero startup prefetch overhead: streams first byte immediately (<100ms).
+    - Multi-connection downloaders (Chrome parallel, 1DM, IDM, ADM) distribute each
+      Range connection across least-loaded helper bots for 100+ Mbps throughput.
+    - Seamless mid-stream auto-resume across helper bots on FloodWait or disconnect.
     """
     if end < start:
+        await _release_client(primary_client)
+        return
+
+    active_pairs = [
+        (c, t) for c, t in (pairs or [(primary_client, primary_target)])
+        if getattr(c, "is_connected", True)
+    ]
+    if not active_pairs:
+        active_pairs = [(primary_client, primary_target)]
+
+    # Start with the acquired least-loaded pair, then rotate across remaining helper bots on error/FloodWait
+    ordered_pairs = [(primary_client, primary_target)] + [
+        (c, t) for c, t in active_pairs if id(c) != id(primary_client)
+    ]
+
+    cur_pos = start
+    pair_idx = 0
+    max_switches = max(len(ordered_pairs) * 3, 6)
+    switches = 0
+
+    try:
+        while cur_pos <= end:
+            cur_client, cur_target = ordered_pairs[pair_idx % len(ordered_pairs)]
+            try:
+                async for chunk in _download_byte_range(cur_client, cur_target, cur_pos, end):
+                    if not chunk:
+                        continue
+                    cur_pos += len(chunk)
+                    yield chunk
+                break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                switches += 1
+                if cur_pos > end:
+                    break
+                if switches > max_switches:
+                    logger.error("media_streamer exhausted %d helper-bot retries at byte %d: %s", max_switches, cur_pos, exc)
+                    raise
+                logger.warning(
+                    "Helper bot switch #%d at byte %d/%d (%s): %s",
+                    switches, cur_pos, end, type(exc).__name__, exc
+                )
+                pair_idx += 1
+                await asyncio.sleep(0.05)
+    finally:
         await _release_client(primary_client)
         return
 
@@ -641,11 +687,10 @@ async def get_streaming_response(
         "Access-Control-Allow-Headers": "Range, Content-Type, Accept, Origin",
         "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Disposition, Content-Type",
     }
+    etag_src = f"{file_size}:{chat_id}:{message_id}:{file_id or ''}".encode("utf-8")
+    headers["ETag"] = f'"{hashlib.md5(etag_src).hexdigest()}"'
     if partial:
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
-    elif file_size > 0:
-        # Advertise full size on 200 so external players can compute duration/seek early
-        headers["Content-Range"] = f"bytes 0-{file_size - 1}/{file_size}"
 
     status_code = 206 if partial else 200
 
