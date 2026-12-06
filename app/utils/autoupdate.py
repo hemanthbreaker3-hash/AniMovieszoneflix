@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from cbgram.enums import ChatMemberStatus, ParseMode
-from cbgram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from app.utils.button_build import build_button, build_markup
 
 from app.database.connection import (
     db,
@@ -81,12 +81,57 @@ async def save_autoupdate_config(
     )
 
 
+
+async def _verify_channel_via_bot_api(bot_token: str, chat_ref) -> tuple[bool, dict | None, str]:
+    import httpx
+    if not bot_token:
+        return False, None, "Bot token missing."
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as hc:
+            r_chat = await hc.get(f"https://api.telegram.org/bot{bot_token}/getChat", params={"chat_id": chat_ref})
+            d_chat = r_chat.json()
+            if not d_chat.get("ok"):
+                return False, None, str(d_chat.get("description") or "Cannot access channel via Bot API.")
+            chat = d_chat["result"]
+            cid = int(chat["id"])
+            r_me = await hc.get(f"https://api.telegram.org/bot{bot_token}/getMe")
+            d_me = r_me.json()
+            if not d_me.get("ok"):
+                return False, None, "Cannot resolve bot user via Bot API."
+            me_id = int(d_me["result"]["id"])
+            r_mem = await hc.get(f"https://api.telegram.org/bot{bot_token}/getChatMember", params={"chat_id": cid, "user_id": me_id})
+            d_mem = r_mem.json()
+            if not d_mem.get("ok"):
+                return False, None, str(d_mem.get("description") or "Bot is not a member of that channel.")
+            mem = d_mem["result"]
+            status = str(mem.get("status") or "").lower()
+            ctype = str(chat.get("type") or "").lower()
+            if ctype == "channel":
+                if status not in ("administrator", "creator"):
+                    return False, None, "Bot must be an Administrator in the channel with Post Messages permission."
+                if mem.get("can_post_messages") is False:
+                    return False, None, "Bot lacks Post Messages permission in that channel."
+            else:
+                if status not in ("member", "administrator", "creator"):
+                    return False, None, "Bot must be a member/admin with permission to send messages."
+            info = {
+                "chat_id": cid,
+                "title": str(chat.get("title") or chat.get("username") or cid),
+                "username": chat.get("username") or None,
+            }
+            return True, info, "OK"
+    except Exception as exc:
+        return False, None, f"{type(exc).__name__}: {exc}"
+
 async def verify_channel_post_permission(client, chat_ref) -> tuple[bool, dict | None, str]:
     """Verify the bot is in the channel/group and has permission to post messages."""
     try:
         chat = await client.get_chat(chat_ref)
     except Exception as exc:
-        return False, None, f"Cannot access chat `{chat_ref}`: {type(exc).__name__}: {exc}"
+        ok_api, info_api, err_api = await _verify_channel_via_bot_api(settings.BOT_TOKEN, chat_ref)
+        if ok_api:
+            return True, info_api, "OK"
+        return False, None, f"Cannot access chat `{chat_ref}`: {err_api}"
 
     chat_id = getattr(chat, "id", None)
     if not chat_id:
@@ -96,7 +141,10 @@ async def verify_channel_post_permission(client, chat_ref) -> tuple[bool, dict |
         me = await client.get_me()
         member = await client.get_chat_member(chat_id, me.id)
     except Exception as exc:
-        return False, None, f"Bot is not in `{getattr(chat, 'title', chat_id)}` or cannot verify permissions ({type(exc).__name__})."
+        ok_api, info_api, err_api = await _verify_channel_via_bot_api(settings.BOT_TOKEN, chat_id)
+        if ok_api:
+            return True, info_api, "OK"
+        return False, None, f"Bot is not in `{getattr(chat, 'title', chat_id)}` or cannot verify permissions ({err_api})."
 
     status = getattr(member, "status", None)
     chat_type = str(getattr(getattr(chat, "type", ""), "value", getattr(chat, "type", ""))).lower()
@@ -282,16 +330,56 @@ def format_autoupdate_post(page_doc: dict, base_url: str) -> str:
     )
 
 
-async def broadcast_autoupdate(page_doc: dict | None, client=None) -> int:
+async def broadcast_autoupdate(page_doc: dict | None, client=None, new_groups: list[dict] | None = None) -> int:
     """Post the formatted update to all configured channels when Auto-Update is enabled."""
     try:
-        return await _broadcast_autoupdate_inner(page_doc, client=client)
+        return await _broadcast_autoupdate_inner(page_doc, client=client, new_groups=new_groups)
     except Exception as top_exc:
         logger.warning("broadcast_autoupdate error: %s", top_exc)
         return 0
 
 
-async def _broadcast_autoupdate_inner(page_doc: dict | None, client=None) -> int:
+async def _build_autoupdate_get_files_url(page_doc: dict, target_groups: list[dict]) -> str | None:
+    import base64
+    from app.utils.helpers import extract_short_code_from_media_url, generate_short_code
+    runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
+    fs_user = str(runtime.get("filestore_bot_username") or "").strip().lstrip("@")
+    if not fs_user:
+        return None
+    codes: list[str] = []
+    seen: set[str] = set()
+    for g in (target_groups or []):
+        if not isinstance(g, dict):
+            continue
+        for b in (g.get("buttons") or []):
+            if not isinstance(b, dict):
+                continue
+            sc = extract_short_code_from_media_url(b.get("url") or "")
+            if sc and sc not in seen:
+                seen.add(sc)
+                codes.append(sc)
+    if not codes:
+        return None
+    if len(codes) == 1:
+        return f"https://t.me/{fs_user}?start=file_{codes[0]}"
+    tok = generate_short_code(10)
+    await db.filestore_bundles.update_one(
+        {"_id": f"grp:{tok}"},
+        {"$set": {
+            "codes": codes,
+            "slug": str(page_doc.get("slug") or ""),
+            "title": str(page_doc.get("title") or ""),
+            "created_at": datetime.datetime.utcnow(),
+        }},
+        upsert=True,
+    )
+    return f"https://t.me/{fs_user}?start=grp_{tok}"
+
+
+async def _broadcast_autoupdate_inner(page_doc: dict | None, client=None, new_groups: list[dict] | None = None) -> int:
+    import base64
+    from app.utils.button_build import send_colored_message
+
     if not isinstance(page_doc, dict) or not page_doc.get("published"):
         return 0
     cfg = await get_autoupdate_config()
@@ -320,9 +408,29 @@ async def _broadcast_autoupdate_inner(page_doc: dict | None, client=None) -> int
     text = format_autoupdate_post(page_doc, base_url)
     slug = str(page_doc.get("slug") or "").strip()
     page_url = f"{base_url}/title/{slug}" if slug else base_url
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("📥 Watch & Download", url=page_url)]])
 
     all_groups = [g for g in (page_doc.get("groups") or []) if isinstance(g, dict)]
+    groups_for_link = [g for g in (new_groups or []) if isinstance(g, dict)] or all_groups
+    get_files_url = await _build_autoupdate_get_files_url(page_doc, groups_for_link)
+
+    # Check Force Mini App setting from runtime doc for Row 2 button
+    runtime_doc = await db.site_settings.find_one({"_id": "runtime"}) or {}
+    ma_bot = str(runtime_doc.get("miniapp_bot_username") or "").strip().lstrip("@")
+    if runtime_doc.get("miniapp_force") and ma_bot:
+        target_path = f"/title/{slug}" if slug else "/"
+        b64 = base64.urlsafe_b64encode(target_path.encode("utf-8")).decode("ascii").rstrip("=")
+        stream_dl_url = f"https://t.me/{ma_bot}?start=p_{b64}"
+        stream_btn_label = "🚀 𝗦𝗧𝗥𝗘𝗔𝗠 & 𝗗𝗢𝗪𝗡𝗟𝗢𝗔𝗗"
+    else:
+        stream_dl_url = page_url
+        stream_btn_label = "🎬 𝗦𝗧𝗥𝗘𝗔𝗠 & 𝗗𝗢𝗪𝗡𝗟𝗢𝗔𝗗"
+
+    kb_rows = []
+    if get_files_url:
+        kb_rows.append([build_button("📦 𝗚𝗘𝗧 𝗙𝗜𝗟𝗘𝗦", url=get_files_url, style="success")])
+    kb_rows.append([build_button(stream_btn_label, url=stream_dl_url, style="primary")])
+    kb = build_markup(kb_rows)
+
     season_counts, _ = _parse_seasons_and_episodes(all_groups)
     is_movie = _is_movie_doc(page_doc, sorted(season_counts.keys()))
     img_mode = cfg.get("movie_image_mode" if is_movie else "series_image_mode", "landscape")
@@ -342,12 +450,34 @@ async def _broadcast_autoupdate_inner(page_doc: dict | None, client=None) -> int
         cid = ch["chat_id"]
         try:
             if img and len(text) <= 1024:
+                ok_api, _, _ = await send_colored_message(
+                    settings.BOT_TOKEN,
+                    cid,
+                    text=text,
+                    media_type="photo",
+                    file_id=str(img),
+                    button_rows=kb_rows,
+                    parse_mode="HTML",
+                )
+                if ok_api:
+                    sent += 1
+                    continue
                 try:
                     await client.send_photo(chat_id=cid, photo=str(img), caption=text, reply_markup=kb, parse_mode=ParseMode.HTML)
                     sent += 1
                     continue
                 except Exception:
                     pass
+            ok_api2, _, _ = await send_colored_message(
+                settings.BOT_TOKEN,
+                cid,
+                text=text,
+                button_rows=kb_rows,
+                parse_mode="HTML",
+            )
+            if ok_api2:
+                sent += 1
+                continue
             await client.send_message(chat_id=cid, text=text, reply_markup=kb, disable_web_page_preview=False, parse_mode=ParseMode.HTML)
             sent += 1
         except Exception as exc:
