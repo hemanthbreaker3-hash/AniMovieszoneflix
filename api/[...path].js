@@ -3310,7 +3310,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   <div>
     <div class="p4u-stage" id="playerWrapper">
   ${posterUrl ? `<div class="p4u-backdrop" style="background-image:url('${escapeHtml(posterUrl)}')"></div>` : ''}
-  <movi-player id="moviPlayer" playsinline controls preload="auto" spinnerdelay="500" subtitlepicker fastseek resume persist theme="dark" themecolor="#dc2626" tabindex="0"></movi-player>
+  <movi-player id="moviPlayer" engine="wasm" playsinline controls preload="auto" spinnerdelay="500" subtitlepicker fastseek resume persist theme="dark" themecolor="#dc2626" tabindex="0"></movi-player>
   <button type="button" class="p4u-center-play" id="centerPlayBtn" aria-label="Play or Pause">
     <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
   </button>
@@ -3418,8 +3418,8 @@ function showToast(msg) {
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => t?.classList.remove('active'), 2400);
 }
-function showLoading() { loadingEl?.classList.add('active'); }
-function hideLoading() { loadingEl?.classList.remove('active'); }
+function showLoading() { loadingEl?.classList.add('active'); clearTimeout(showLoading._t); showLoading._t = setTimeout(hideLoading, 4000); }
+function hideLoading() { clearTimeout(showLoading._t); loadingEl?.classList.remove('active'); }
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(Number(sec) || 0));
   const h = Math.floor(sec / 3600);
@@ -3586,6 +3586,7 @@ function syncPlayUI() {
   el.addEventListener('pause', () => { if (el === activeEl()) syncPlayUI(); });
   el.addEventListener('waiting', () => { if (el === activeEl()) showLoading(); });
   el.addEventListener('canplay', () => { if (el === activeEl()) hideLoading(); });
+  el.addEventListener('canplaythrough', () => { if (el === activeEl()) hideLoading(); });
 });
 
 // Keyboard shortcuts
@@ -3632,6 +3633,23 @@ function renderSwitchMenu() {
     };
     swList.appendChild(el);
   });
+  const swDecBtn = document.createElement('button');
+  swDecBtn.type = 'button';
+  const isSwActive = !!(mp && mp.hasAttribute('sw'));
+  if (isSwActive) swDecBtn.className = 'active-opt';
+  swDecBtn.textContent = isSwActive ? '⚡ Software Decode Active ✓' : '⚡ Force Software Decode';
+  swDecBtn.onclick = (e) => {
+    e.stopPropagation();
+    swPop.classList.remove('open');
+    if (!mp) return;
+    const nextSw = !mp.hasAttribute('sw');
+    if (nextSw) { mp.setAttribute('sw', ''); triedSoftDecode = true; }
+    else { mp.removeAttribute('sw'); triedSoftDecode = false; }
+    stallRetries = 0; recoveryInFlight = false; clearStallWatch();
+    loadStreamOnActive(usedBackendFallback ? BACKEND_STREAM_URL : STREAM_URL, null, nextSw ? 'Switched to AniMovieszoneflix software decoding…' : 'Switched to hardware decoding…');
+    renderSwitchMenu();
+  };
+  swList.appendChild(swDecBtn);
   const reloadBtn = document.createElement('button');
   reloadBtn.type = 'button';
   reloadBtn.textContent = '↻ Reload AniMovieszoneflix Player';
@@ -4119,27 +4137,53 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
   setInterval(scrub, 1500);
 })();
 
-function tryMoviSoftwareDecode() {
+function forceMoviSoftwareAttributeReload() {
+  if (!mp) return false;
+  if (!mp.hasAttribute('sw')) mp.setAttribute('sw', '');
+  triedSoftDecode = true;
+  try { if (typeof renderSwitchMenu === 'function') renderSwitchMenu(); } catch (_) {}
+  const activeUrl = (usedBackendFallback && BACKEND_STREAM_URL) ? BACKEND_STREAM_URL : STREAM_URL;
+  showToast('Using AniMovieszoneflix software decoding…');
+  recoverStream(activeUrl);
+  return true;
+}
+
+function tryMoviSoftwareDecode(fromErrorEvent) {
   if (triedSoftDecode) return false;
   try {
     const sr = mp && mp.shadowRoot;
-    if (!sr) return false;
-    const txt = sr.textContent || '';
-    if (!/format unsupported|not supported by your browser/i.test(txt)) return false;
-    const btns = Array.from(sr.querySelectorAll('button'));
-    const softBtn = btns.find(b => /software/i.test(b.textContent || ''));
-    if (softBtn) {
-      triedSoftDecode = true;
-      showToast('Using AniMovieszoneflix software decoding…');
-      softBtn.click();
-      return true;
+    const txt = (sr && sr.textContent) || '';
+    const hasUnsupported = /format unsupported|codec unsupported|not supported|unsupported|cannot decode|decode error/i.test(txt);
+    if (!hasUnsupported && !fromErrorEvent) return false;
+    if (sr) {
+      const btns = Array.from(sr.querySelectorAll('button'));
+      const softBtn = btns.find(b => /software|decode/i.test(b.textContent || ''));
+      if (softBtn) {
+        triedSoftDecode = true;
+        if (!mp.hasAttribute('sw')) mp.setAttribute('sw', '');
+        try { if (typeof renderSwitchMenu === 'function') renderSwitchMenu(); } catch (_) {}
+        showToast('Using AniMovieszoneflix software decoding…');
+        softBtn.click();
+        setTimeout(() => {
+          try {
+            const txt2 = (mp && mp.shadowRoot && mp.shadowRoot.textContent) || '';
+            if (/format unsupported|codec unsupported|not supported|cannot decode/i.test(txt2) && !recoveryInFlight) {
+              forceMoviSoftwareAttributeReload();
+            }
+          } catch (_) {}
+        }, 1200);
+        return true;
+      }
+    }
+    if (hasUnsupported || (fromErrorEvent && mp && !mp.hasAttribute('sw'))) {
+      return forceMoviSoftwareAttributeReload();
     }
   } catch (_) {}
   return false;
 }
 setInterval(() => {
-  if (!triedSoftDecode && !recoveryInFlight) tryMoviSoftwareDecode();
-}, 1200);
+  if (!triedSoftDecode && !recoveryInFlight) tryMoviSoftwareDecode(false);
+}, 600);
 
 function savePosition() {
   try {
@@ -4214,6 +4258,9 @@ function recoverStream(url) {
   el.addEventListener('error', () => {
     if (el !== activeEl()) return;
     clearStallWatch();
+    if (typeof tryMoviSoftwareDecode === 'function' && tryMoviSoftwareDecode(true)) {
+      return;
+    }
     if (!usedBackendFallback && BACKEND_STREAM_URL !== STREAM_URL) {
       usedBackendFallback = true;
       showToast('Trying direct backup stream…');
