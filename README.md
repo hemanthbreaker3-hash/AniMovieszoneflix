@@ -1,15 +1,15 @@
-# HITLER YT
+# AniMovieszoneflix
 
 High-speed Telegram media streaming, FileStore delivery, Mini App integration, and Netflix-style Red + Blue catalog website powered by **FastAPI**, **cbgram**, **MongoDB**, **Redis**, **movi-player@0.4.1**, and **Caddy / Vercel / Cloudflare Pages**.
 
-- **Updates Channel:** https://t.me/HiTLERYT
+- **Updates Channel:** https://t.me/AniMovieszone
 
 ---
 
 ## Key Features
 
 ### 1. Streaming & Built-In Player (`app/templates/watch.html`, `api/[...path].js`)
-- **Strict `movi-player@0.4.1` (`engine="wasm"`)**: Uses WebCodecs + FFmpeg WASM directly in the browser with automatic Shadow DOM `"Try Software Decoding"` and `sw` attribute escalation for HEVC, MKV, AV1, and multi-audio files—with all UI branded to **HITLER YT**.
+- **Strict `movi-player@0.4.1` (`engine="wasm"`)**: Uses WebCodecs + FFmpeg WASM directly in the browser with automatic Shadow DOM `"Try Software Decoding"` and `sw` attribute escalation for HEVC, MKV, AV1, and multi-audio files—with all UI branded to **AniMovieszoneflix**.
 - **Zero-Prefetch Multi-Bot Streaming (`app/streamer/engine.py`)**: Streams directly from least-loaded `/addbots` helper bots (`MAX_CONCURRENT_PER_CLIENT = 128`) with instant `2.0s` probe failover, RFC 7233 `206 Partial Content` + `ETag` support, and multi-connection download acceleration.
 - **Watch Page Controls**: **Switch** (qualities & `⚡ Force Software Decode`), **External Players** (VLC, MX Player, MPV, PotPlayer, IINA, `.M3U`), **📦 Get Full Season / Extra / All** (with quality switch picker `480p` / `720p` / `1080p`), and responsive **Episodes / Seasons / EXTRA** sidebar.
 

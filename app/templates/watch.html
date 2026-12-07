@@ -786,18 +786,18 @@ function renderSwitchMenu() {
     if (nextSw) { mp.setAttribute('sw', ''); triedSoftDecode = true; }
     else { mp.removeAttribute('sw'); triedSoftDecode = false; }
     stallRetries = 0; recoveryInFlight = false; clearStallWatch();
-    loadStreamOnActive(usedBackendFallback ? BACKEND_STREAM_URL : STREAM_URL, null, nextSw ? 'Switched to HITLER YT software decoding…' : 'Switched to hardware decoding…');
+    loadStreamOnActive(usedBackendFallback ? BACKEND_STREAM_URL : STREAM_URL, null, nextSw ? 'Switched to AniMovieszoneflix software decoding…' : 'Switched to hardware decoding…');
     renderSwitchMenu();
   };
   swList.appendChild(swDecBtn);
   const reloadBtn = document.createElement('button');
   reloadBtn.type = 'button';
-  reloadBtn.textContent = '↻ Reload HITLER YT Player';
+  reloadBtn.textContent = '↻ Reload AniMovieszoneflix Player';
   reloadBtn.onclick = (e) => {
     e.stopPropagation();
     swPop.classList.remove('open');
     stallRetries = 0; recoveryInFlight = false; clearStallWatch();
-    loadStreamOnActive(STREAM_URL, null, 'Reloading HITLER YT Player…');
+    loadStreamOnActive(STREAM_URL, null, 'Reloading AniMovieszoneflix Player…');
   };
   swList.appendChild(reloadBtn);
 }
@@ -1005,7 +1005,7 @@ document.getElementById('pcRetryBtn')?.addEventListener('click', (e) => {
   stallRetries = 0; recoveryInFlight = false; clearStallWatch();
   if (!customElements.get('movi-player')) {
     if (typeof window.__bootMoviPlayer === 'function') window.__bootMoviPlayer();
-    else showToast('HITLER YT Player is still loading — please wait a moment');
+    else showToast('AniMovieszoneflix Player is still loading — please wait a moment');
     return;
   }
   const url = STREAM_URL;
@@ -1347,7 +1347,7 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
 
 
 (function rebrandPlayerShadow(){
-  const brand = 'HITLER YT';
+  const brand = 'AniMovieszoneflix';
   const scrub = () => {
     try {
       const sr = mp && mp.shadowRoot;
@@ -1379,7 +1379,7 @@ function forceMoviSoftwareAttributeReload() {
   triedSoftDecode = true;
   try { if (typeof renderSwitchMenu === 'function') renderSwitchMenu(); } catch (_) {}
   const activeUrl = (usedBackendFallback && BACKEND_STREAM_URL) ? BACKEND_STREAM_URL : STREAM_URL;
-  showToast('Using HITLER YT software decoding…');
+  showToast('Using AniMovieszoneflix software decoding…');
   recoverStream(activeUrl);
   return true;
 }
@@ -1398,7 +1398,7 @@ function tryMoviSoftwareDecode(fromErrorEvent) {
         triedSoftDecode = true;
         if (!mp.hasAttribute('sw')) mp.setAttribute('sw', '');
         try { if (typeof renderSwitchMenu === 'function') renderSwitchMenu(); } catch (_) {}
-        showToast('Using HITLER YT software decoding…');
+        showToast('Using AniMovieszoneflix software decoding…');
         softBtn.click();
         setTimeout(() => {
           try {
@@ -1569,7 +1569,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     });
   } catch (_) {
     hideLoading();
-    showToast('HITLER YT Player failed to load — tap Retry or use External Player');
+    showToast('AniMovieszoneflix Player failed to load — tap Retry or use External Player');
   }
 };
 // Save to Continue Watching list

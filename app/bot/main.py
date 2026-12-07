@@ -84,7 +84,6 @@ _awaiting_link_admins: set[int] = set()
 # /addgroups state: user_id -> {"page_slug": str, "box": "watch"|"download"}
 _awaiting_addgroups: dict[int, dict] = {}
 _pending_changeposter: dict[str, dict] = {}
-
 # Short tokens for callback_data (Telegram limit 64 bytes) -> page slug
 # token is ~8 hex chars so callback stays well under the limit even with long slugs
 _addgroups_slug_tokens: dict[str, str] = {}
@@ -1853,7 +1852,7 @@ async def resolve_bot_username_from_token(token: str) -> str:
             return ""
 
     client = Client(
-        name=f"HITLER YT_fs_resolve_{clean.split(':', 1)[0]}",
+        name=f"AniMovieszoneflix_fs_resolve_{clean.split(':', 1)[0]}",
         api_id=settings.API_ID,
         api_hash=settings.API_HASH,
         bot_token=clean,
@@ -2183,14 +2182,14 @@ async def setup_bot_commands(bot):
             BotCommand("password", "Set website panel password (admin)"),
             BotCommand("backendurl", "Set backend / ngrok URL (admin)"),
             BotCommand("baseurl", "Set primary / ngrok URL (admin)"),
-            BotCommand("duckdns", "Configure DuckDNS dynamic DNS (admin)"),
-            BotCommand("dynv6", "Configure Dynv6 dynamic DNS (admin)"),
             BotCommand("dynu", "Dynu DDNS/API status, guide, test & off (admin)"),
             BotCommand("dynuhost", "Set Dynu hostname (admin)"),
             BotCommand("dynukey", "Set Dynu API Key auth (admin)"),
             BotCommand("dynuoauth", "Set Dynu OAuth2 client ID & secret (admin)"),
             BotCommand("dynuuser", "Set Dynu DDNS username (admin)"),
             BotCommand("dynupass", "Set Dynu DDNS password (admin)"),
+            BotCommand("duckdns", "Configure DuckDNS dynamic DNS (admin)"),
+            BotCommand("dynv6", "Configure Dynv6 dynamic DNS (admin)"),
             BotCommand("ip", "Get VPS public IP for DuckDNS (admin)"),
             BotCommand("filestore", "Set FileStore bot for deep-link downloads (admin)"),
             BotCommand("miniapp", "Configure Website Mini App bot & force subscribe (admin)"),
@@ -3559,7 +3558,7 @@ def register_handlers(bot):
         runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
         fs_user = (runtime.get("filestore_bot_username") or "").strip().lstrip("@") or "*(not set)*"
         await message.reply(
-            "🔐 **HITLER YT · Control Panel**\n\n"
+            "🔐 **AniMovieszoneflix · Control Panel**\n\n"
             f"> ☁️ ngrok media URL: `{current_cf}`\n"
             f"> ▲ Vercel website: `{vercel_url}`\n"
             f"> 📦 FileStore bot: `@{fs_user}`\n"
@@ -3646,7 +3645,7 @@ def register_handlers(bot):
         website_urls = [u for u in website_urls if not is_trycloudflare_url(str(u))]
         website_lines = "\n".join(f"• `{url}`" for url in website_urls) or "Waiting for first Vercel visit"
         return await message.reply(
-            "🔐 **HITLER YT · Control Panel**\n\n"
+            "🔐 **AniMovieszoneflix · Control Panel**\n\n"
             f"> ☁️ **Auto ngrok Stream/Download/Button URL:** `{current_cf}`\n"
             f"> ▲ **Vercel Website URL (Website Only):** `{vercel_url}`\n"
             f"> 🤖 **Active Booster Clients:** `{len(session_manager.get_all_clients())}` (use `/addbots` to add more)\n\n"
@@ -3656,7 +3655,7 @@ def register_handlers(bot):
             "• `/password new_password` — change the website panel password (10+ characters)\n"
             "• `/addbots` — add unlimited bot tokens to boost download speeds\n\n"
             "The ngrok public URL is auto-detected and automatically replaces all button URL domains and generates all download & stream links, while Vercel serves the website.",
-            reply_markup=_kb([[build_button("Open HITLER YT Website Panel", url=f"{base}/panel")]]),
+            reply_markup=_kb([[build_button("Open AniMovieszoneflix Website Panel", url=f"{base}/panel")]]),
         )
 
     @bot.on_message(filters.command("backendurl"))
@@ -3722,8 +3721,6 @@ def register_handlers(bot):
         ip = await get_public_ip()
         port = str(os.getenv("PORT") or getattr(settings, "PORT", None) or "8000").strip()
         dom, _ = await get_duckdns_config()
-        from app.utils.dynu import get_dynu_config
-        dynu_cfg = await get_dynu_config()
         if not ip:
             return await wait_msg.edit_text("❌ Could not detect VPS public IP.")
         direct_url = f"http://{ip}" if port == "80" else f"http://{ip}:{port}"
@@ -3738,87 +3735,8 @@ def register_handlers(bot):
             lines.append(f"> 🦆 **DuckDNS Host:** `{dom}.duckdns.org`")
             lines.append(f"> 🌐 **DuckDNS HTTP URL:** `{duck_http}`")
             lines.append(f"> 🔒 **DuckDNS HTTPS URL:** `https://{dom}.duckdns.org`")
-        if dynu_cfg.get("domain"):
-            lines.append(f"> 🌐 **Dynu Host:** `{dynu_cfg['domain']}` (https://{dynu_cfg['domain']})")
-        lines.append("\n💡 Paste this IP in duckdns.org/dynu.com or run `/duckdns` / `/dynu`.")
+        lines.append("\n💡 Paste this IP in duckdns.org or run `/duckdns <subdomain> <token>`.")
         await wait_msg.edit_text("\n".join(lines))
-
-    @bot.on_message(filters.command("duckdns"))
-    async def duckdns_handler(client, message: Message):
-        user = message.from_user
-        if not user or user.is_bot:
-            return
-        if not _is_admin_user(user.id):
-            return await message.reply("🚫 **Unauthorized Access**")
-        from app.utils.duckdns import (
-            get_duckdns_config,
-            get_public_ip,
-            normalize_duckdns_domain,
-            probe_duckdns_url,
-            update_duckdns_once,
-        )
-        args = (message.text or "").split()
-        if len(args) < 2:
-            dom, tok = await get_duckdns_config()
-            ip = await get_public_ip()
-            port = str(os.getenv("PORT") or getattr(settings, "PORT", None) or "8000").strip()
-            masked = (tok[:4] + "..." + tok[-4:]) if len(tok) > 8 else ("set" if tok else "not set")
-            url_doc = await settings_col.find_one({"key": "duckdns_url"}) or {}
-            return await message.reply(
-                "🦆 **DuckDNS Dynamic DNS**\n\n"
-                f"> 🌐 **Domain:** `{dom + '.duckdns.org' if dom else 'Not configured'}`\n"
-                f"> 🖥 **VPS IP:** `{ip or 'unknown'}` (Port `{port}`)\n"
-                f"> 🔗 **Active DuckDNS URL:** `{url_doc.get('value') or 'not set'}`\n"
-                f"> 🔑 **Token:** `{masked}`\n\n"
-                "**Usage:**\n"
-                "• `/duckdns <subdomain> <token>` — Sync IP, test URL & activate\n"
-                "• `/duckdns off` — Disable DuckDNS updater\n"
-                "• `/ip` — Get VPS public IPv4"
-            )
-        if args[1].lower() in ("off", "disable", "clear"):
-            await settings_col.delete_many({"key": {"$in": ["duckdns_domain", "duckdns_token", "duckdns_url"]}})
-            return await message.reply("🦆 DuckDNS updater disabled.")
-        if len(args) < 3:
-            return await message.reply("⚠️ Usage: `/duckdns <subdomain> <token>`")
-        dom = normalize_duckdns_domain(args[1])
-        tok = args[2].strip()
-        status = await message.reply(f"🦆 Updating `{dom}.duckdns.org` with VPS IP...")
-        ok, res, ip = await update_duckdns_once(dom, tok)
-        if not ok:
-            return await status.edit_text(f"❌ **DuckDNS update failed:** `{res}`")
-        port = int(str(os.getenv("PORT") or getattr(settings, "PORT", None) or "8000").strip())
-        best_url, reachable = await probe_duckdns_url(dom, port)
-        now = datetime.datetime.utcnow()
-        await settings_col.update_one({"key": "duckdns_domain"}, {"$set": {"value": dom, "updated_by": user.id, "updated_at": now}}, upsert=True)
-        await settings_col.update_one({"key": "duckdns_token"}, {"$set": {"value": tok, "updated_by": user.id, "updated_at": now}}, upsert=True)
-        await settings_col.update_one({"key": "duckdns_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
-        if reachable:
-            settings.BACKEND_URL = best_url
-            os.environ["BACKEND_URL"] = best_url
-            await settings_col.update_one({"key": "backend_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
-            await settings_col.update_one({"key": "cloudflare_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
-            if not await get_active_vercel_website_url():
-                settings.BASE_URL = best_url
-                os.environ["BASE_URL"] = best_url
-                await settings_col.update_one({"key": "base_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
-            rewritten = 0
-            try:
-                rewritten = await rewrite_all_stored_catalog_buttons(best_url)
-            except Exception:
-                pass
-            reach_note = f"✅ **Reachable:** `{best_url}` (auto-activated, `{rewritten}` catalog pages updated)"
-        else:
-            reach_note = (
-                f"⚠️ **DNS Updated, but `{best_url}/health` is not reachable externally yet.**\n"
-                f"• Open port `{port}` in your VPS firewall (`ufw allow {port}/tcp`) or put Nginx/Caddy HTTPS on port `443` pointing to `127.0.0.1:{port}`.\n"
-                f"• Meanwhile your `trycloudflare.com` tunnel stays active so the site never breaks."
-            )
-        await status.edit_text(
-            "✅ **DuckDNS Updated!**\n\n"
-            f"> 🌐 **Host:** `{dom}.duckdns.org` (`{res}`)\n"
-            f"> 🖥 **Synced IP:** `{ip or 'auto'}`\n"
-            f"{reach_note}"
-        )
 
     async def _try_delete_secret_msg(message: Message) -> None:
         try:
@@ -4055,6 +3973,83 @@ def register_handlers(bot):
                 f"✅ **Dynu DDNS password saved securely** (`{mask_secret(val)}`, method: `ddns`).\n"
                 + ("Run `/dynu test` to update and verify." if ready else reason)
             )
+
+    @bot.on_message(filters.command("duckdns"))
+    async def duckdns_handler(client, message: Message):
+        user = message.from_user
+        if not user or user.is_bot:
+            return
+        if not _is_admin_user(user.id):
+            return await message.reply("🚫 **Unauthorized Access**")
+        from app.utils.duckdns import (
+            get_duckdns_config,
+            get_public_ip,
+            normalize_duckdns_domain,
+            probe_duckdns_url,
+            update_duckdns_once,
+        )
+        args = (message.text or "").split()
+        if len(args) < 2:
+            dom, tok = await get_duckdns_config()
+            ip = await get_public_ip()
+            port = str(os.getenv("PORT") or getattr(settings, "PORT", None) or "8000").strip()
+            masked = (tok[:4] + "..." + tok[-4:]) if len(tok) > 8 else ("set" if tok else "not set")
+            url_doc = await settings_col.find_one({"key": "duckdns_url"}) or {}
+            return await message.reply(
+                "🦆 **DuckDNS Dynamic DNS**\n\n"
+                f"> 🌐 **Domain:** `{dom + '.duckdns.org' if dom else 'Not configured'}`\n"
+                f"> 🖥 **VPS IP:** `{ip or 'unknown'}` (Port `{port}`)\n"
+                f"> 🔗 **Active DuckDNS URL:** `{url_doc.get('value') or 'not set'}`\n"
+                f"> 🔑 **Token:** `{masked}`\n\n"
+                "**Usage:**\n"
+                "• `/duckdns <subdomain> <token>` — Sync IP, test URL & activate\n"
+                "• `/duckdns off` — Disable DuckDNS updater\n"
+                "• `/ip` — Get VPS public IPv4"
+            )
+        if args[1].lower() in ("off", "disable", "clear"):
+            await settings_col.delete_many({"key": {"$in": ["duckdns_domain", "duckdns_token", "duckdns_url"]}})
+            return await message.reply("🦆 DuckDNS updater disabled.")
+        if len(args) < 3:
+            return await message.reply("⚠️ Usage: `/duckdns <subdomain> <token>`")
+        dom = normalize_duckdns_domain(args[1])
+        tok = args[2].strip()
+        status = await message.reply(f"🦆 Updating `{dom}.duckdns.org` with VPS IP...")
+        ok, res, ip = await update_duckdns_once(dom, tok)
+        if not ok:
+            return await status.edit_text(f"❌ **DuckDNS update failed:** `{res}`")
+        port = int(str(os.getenv("PORT") or getattr(settings, "PORT", None) or "8000").strip())
+        best_url, reachable = await probe_duckdns_url(dom, port)
+        now = datetime.datetime.utcnow()
+        await settings_col.update_one({"key": "duckdns_domain"}, {"$set": {"value": dom, "updated_by": user.id, "updated_at": now}}, upsert=True)
+        await settings_col.update_one({"key": "duckdns_token"}, {"$set": {"value": tok, "updated_by": user.id, "updated_at": now}}, upsert=True)
+        await settings_col.update_one({"key": "duckdns_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
+        if reachable:
+            settings.BACKEND_URL = best_url
+            os.environ["BACKEND_URL"] = best_url
+            await settings_col.update_one({"key": "backend_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
+            await settings_col.update_one({"key": "cloudflare_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
+            if not await get_active_vercel_website_url():
+                settings.BASE_URL = best_url
+                os.environ["BASE_URL"] = best_url
+                await settings_col.update_one({"key": "base_url"}, {"$set": {"value": best_url, "updated_by": user.id, "updated_at": now}}, upsert=True)
+            rewritten = 0
+            try:
+                rewritten = await rewrite_all_stored_catalog_buttons(best_url)
+            except Exception:
+                pass
+            reach_note = f"✅ **Reachable:** `{best_url}` (auto-activated, `{rewritten}` catalog pages updated)"
+        else:
+            reach_note = (
+                f"⚠️ **DNS Updated, but `{best_url}/health` is not reachable externally yet.**\n"
+                f"• Open port `{port}` in your VPS firewall (`ufw allow {port}/tcp`) or put Nginx/Caddy HTTPS on port `443` pointing to `127.0.0.1:{port}`.\n"
+                f"• Meanwhile your `trycloudflare.com` tunnel stays active so the site never breaks."
+            )
+        await status.edit_text(
+            "✅ **DuckDNS Updated!**\n\n"
+            f"> 🌐 **Host:** `{dom}.duckdns.org` (`{res}`)\n"
+            f"> 🖥 **Synced IP:** `{ip or 'auto'}`\n"
+            f"{reach_note}"
+        )
 
 
     @bot.on_message(filters.command(["dyn6", "dynv6"]))
