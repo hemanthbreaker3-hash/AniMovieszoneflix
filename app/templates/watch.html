@@ -39,13 +39,19 @@
   movi-player.player-fit-cover,movi-player.player-fit-cover::part(video){object-fit:cover!important}
   movi-player.player-fit-contain,movi-player.player-fit-contain::part(video){object-fit:contain!important}
 
-  #playerWrapper:not(.controls-hidden) movi-player::part(chrome),
-  #playerWrapper:not(.controls-hidden) movi-player::part(controls),
-  #playerWrapper:not(.controls-hidden) movi-player::part(bottom-controls),
-  #playerWrapper:not(.controls-hidden) movi-player::part(control-bar),
-  #playerWrapper:not(.controls-hidden) movi-player::part(bottom-bar),
-  #playerWrapper:not(.controls-hidden) movi-player::part(progress-container){
-    opacity:1!important;visibility:visible!important;pointer-events:auto!important;
+  /* Hide all built-in movi-player shadow controls; 100% custom controls active */
+  movi-player::part(chrome),
+  movi-player::part(controls),
+  movi-player::part(bottom-controls),
+  movi-player::part(control-bar),
+  movi-player::part(bottom-bar),
+  movi-player::part(progress-container),
+  movi-player::part(top-bar),
+  movi-player::part(header),
+  movi-player::part(overlay),
+  movi-player::part(play-button),
+  movi-player::part(spinner){
+    display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;
   }
 
   /* Center Play Button (visible when paused or autoplay blocked) */
@@ -135,7 +141,7 @@
   .p4u-pop::-webkit-scrollbar-thumb{background:rgba(255,255,255,.3);border-radius:6px}
   .p4u-pop::-webkit-scrollbar-thumb:hover{background:rgba(255,42,75,.65)}
   .p4u-pop.open{display:flex}
-  .p4u-pop.quality-pop,.p4u-pop.audio-pop,.p4u-pop.sub-pop{right:16px;bottom:16px}
+  .p4u-pop.quality-pop,.p4u-pop.audio-pop,.p4u-pop.sub-pop,.p4u-pop.speed-pop{right:16px;bottom:16px}
   .p4u-pop.external-pop{right:16px;top:60px}
   .p4u-pop .pop-title{font-size:10px;color:#fda4af;padding:6px 10px 4px;text-transform:uppercase;font-weight:800;letter-spacing:.08em}
   .p4u-pop button,.p4u-pop a{
@@ -268,7 +274,67 @@
       aspect-ratio:auto!important;height:82dvh!important;max-height:82dvh!important;
     }
   }
-  .p4u-stage .p4u-center-play{display:none!important}
+  /* Custom Center Controls Cluster + Double-Tap Seek Ripples (v74) */
+  .p4u-center-cluster{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:24;
+    display:flex;align-items:center;justify-content:center;gap:22px;
+    pointer-events:none;transition:opacity .22s ease,visibility .22s ease;
+  }
+  .p4u-center-cluster button{pointer-events:auto}
+  .p4u-stage.controls-hidden .p4u-center-cluster{
+    opacity:0!important;visibility:hidden!important;pointer-events:none!important;
+  }
+  .p4u-stage.is-playing:not(.show-center-while-playing) .p4u-center-cluster{
+    opacity:0;pointer-events:none;
+  }
+  .p4u-stage .p4u-center-play{
+    position:relative!important;left:auto!important;top:auto!important;transform:none!important;
+    display:flex!important;width:66px;height:66px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.32);
+    background:linear-gradient(135deg,#f59e0b,#d97706);
+    color:#0b0e14;box-shadow:0 12px 34px rgba(245,158,11,.46);
+    align-items:center;justify-content:center;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease;
+  }
+  .p4u-stage .p4u-center-play:hover{transform:scale(1.08)!important;box-shadow:0 14px 38px rgba(245,158,11,.62)}
+  .p4u-stage .p4u-center-play svg{width:28px;height:28px;fill:#0b0e14;transform:none}
+  .p4u-stage:not(.is-playing) .p4u-center-play svg.icon-play{display:block;transform:translateX(2px)}
+  .p4u-stage:not(.is-playing) .p4u-center-play svg.icon-pause{display:none}
+  .p4u-stage.is-playing .p4u-center-play svg.icon-play{display:none}
+  .p4u-stage.is-playing .p4u-center-play svg.icon-pause{display:block}
+  .p4u-center-skip{
+    width:46px;height:46px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(11,14,20,.78);backdrop-filter:blur(12px);
+    color:#f8fafc;font-size:12px;font-weight:800;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;
+    transition:transform .15s ease,border-color .15s ease,background .15s ease;
+  }
+  .p4u-center-skip:hover{transform:scale(1.08);border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fde68a}
+  .p4u-tap-ripple{
+    position:absolute;top:50%;transform:translateY(-50%) scale(.9);z-index:22;
+    padding:10px 16px;border-radius:999px;
+    background:rgba(11,14,20,.82);border:1px solid rgba(245,158,11,.55);
+    color:#fbbf24;font-size:13px;font-weight:800;letter-spacing:.02em;
+    pointer-events:none;opacity:0;transition:opacity .18s ease,transform .18s ease;
+  }
+  .p4u-tap-ripple.left{left:12%}
+  .p4u-tap-ripple.right{right:12%}
+  .p4u-tap-ripple.show{opacity:1;transform:translateY(-50%) scale(1)}
+  .p4u-speed-sel{
+    appearance:none;-webkit-appearance:none;
+    padding:7px 26px 7px 10px!important;
+    background-color:rgba(12,16,28,.92)!important;
+    background-image:linear-gradient(45deg,transparent 50%,#f59e0b 50%),linear-gradient(135deg,#f59e0b 50%,transparent 50%)!important;
+    background-position:calc(100% - 13px) calc(50% - 2px),calc(100% - 8px) calc(50% - 2px)!important;
+    background-size:5px 5px,5px 5px!important;
+    background-repeat:no-repeat!important;
+  }
+  @media(max-width:640px){
+    .p4u-center-cluster{gap:16px}
+    .p4u-stage .p4u-center-play{width:56px;height:56px}
+    .p4u-stage .p4u-center-play svg{width:24px;height:24px}
+    .p4u-center-skip{width:40px;height:40px;font-size:11px}
+  }
   
   /* Enhanced Watch UI & Mobile Mini-App Polish */
   .p4u-stage{border:1px solid rgba(139,92,246,.32)!important;box-shadow:0 24px 64px rgba(0,0,0,.75),0 0 28px rgba(59,130,246,.12)!important}
@@ -409,6 +475,44 @@
     .side-ep-tools select,.side-ep-tools input{width:100%!important;min-width:0!important;flex:1 1 100%!important}
   }
 
+
+  /* === Custom Volume Control, Speed Cycle & Mobile Control Polish (v73) === */
+  .p4u-vol-wrap{
+    display:inline-flex;align-items:center;gap:6px;padding:0 8px;height:36px;
+    border-radius:10px;border:1px solid var(--line-strong);background:rgba(255,255,255,.05);
+  }
+  .p4u-vol-btn{
+    background:none;border:0;color:#fff;font-size:13px;font-weight:800;cursor:pointer;
+    padding:4px 2px;display:inline-flex;align-items:center;justify-content:center;min-width:24px;
+  }
+  .p4u-vol-range{
+    -webkit-appearance:none;appearance:none;width:74px;height:5px;border-radius:999px;
+    background:linear-gradient(90deg,#f59e0b 100%,rgba(255,255,255,.18) 100%);
+    outline:none;cursor:pointer;accent-color:#f59e0b;
+  }
+  .p4u-vol-range::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#f59e0b;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5);cursor:pointer;
+  }
+  .p4u-vol-range::-moz-range-thumb{
+    width:13px;height:13px;border-radius:50%;background:#f59e0b;border:2px solid #fff;cursor:pointer;
+  }
+  .p4u-fs-vol{display:inline-flex;align-items:center;gap:5px;padding:0 7px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(12,16,28,.82)}
+  .p4u-fs-vol .p4u-vol-range{width:56px}
+  @media(max-width:640px){
+    .p4u-ctrl-group{gap:6px!important;justify-content:center!important}
+    .p4u-below-bar .p4u-up-btn,.p4u-below-bar .p4u-speed-sel{min-height:36px!important;padding:6px 10px!important;font-size:12px!important}
+    .p4u-vol-wrap{height:36px;padding:0 8px}
+    .p4u-vol-range{width:64px}
+    .p4u-fs-btn{height:30px!important;padding:0 8px!important;font-size:11px!important}
+    .p4u-fs-vol{height:30px}
+    .p4u-fs-vol .p4u-vol-range{width:46px}
+  }
+  @media(max-width:400px){
+    .p4u-seek-play{padding:0 7px!important;font-size:11px!important}
+    .p4u-vol-range{width:52px}
+  }
+
 </style>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
@@ -437,11 +541,18 @@
       {% if _bg %}<div class="p4u-backdrop" style="background-image:url('{{ _bg }}')"></div>{% endif %}
       <img id="p4uFramePreview" class="p4u-frame-preview" src="{{ _bg or '/static/images/poster.jpg' }}" alt="" aria-hidden="true">
 
-      <movi-player id="moviPlayer" engine="wasm" playsinline controls preload="auto" spinnerdelay="400" subtitlepicker fastseek resume persist theme="dark" themecolor="#f59e0b" tabindex="0"></movi-player>
+      <movi-player id="moviPlayer" engine="wasm" playsinline preload="auto" spinnerdelay="400" fastseek resume persist theme="dark" themecolor="#f59e0b" tabindex="0"></movi-player>
 
-      <button type="button" class="p4u-center-play" id="centerPlayBtn" aria-label="Play or Pause">
-        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-      </button>
+      <div class="p4u-center-cluster" id="p4uCenterCluster">
+        <button type="button" class="p4u-center-skip" id="centerBackBtn" aria-label="Rewind 10 seconds">-10s</button>
+        <button type="button" class="p4u-center-play" id="centerPlayBtn" aria-label="Play or Pause">
+          <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        </button>
+        <button type="button" class="p4u-center-skip" id="centerFwdBtn" aria-label="Forward 10 seconds">+10s</button>
+      </div>
+      <div class="p4u-tap-ripple left" id="p4uTapRippleL">⏪ -10s</div>
+      <div class="p4u-tap-ripple right" id="p4uTapRippleR">+10s ⏩</div>
 
       <div class="p4u-loading" id="playerLoading"><div class="p4u-spinner"></div></div>
 
@@ -500,6 +611,11 @@
           <div class="p4u-fs-group">
             <button type="button" class="p4u-fs-btn" id="fsBack10Btn">-10s</button>
             <button type="button" class="p4u-fs-btn" id="fsFwd10Btn">+10s</button>
+            <div class="p4u-fs-vol">
+              <button type="button" class="p4u-vol-btn" id="fsMuteBtn" aria-label="Mute or Unmute">🔊</button>
+              <input type="range" class="p4u-vol-range" id="fsVolRange" min="0" max="100" value="100" step="1" aria-label="Volume fullscreen">
+            </div>
+            <button type="button" class="p4u-fs-btn" id="fsSpeedBtn">1.0x</button>
             <button type="button" class="p4u-fs-btn" id="fsAudioBtn">🔊 Audio</button>
             <button type="button" class="p4u-fs-btn" id="fsSubBtn">💬 Subtitles</button>
             <button type="button" class="p4u-fs-btn" id="fsSwitchBtn">Switch</button>
@@ -530,6 +646,11 @@
         <div class="pop-title">Subtitles / Captions</div>
         <div id="subPopList"></div>
       </div>
+
+      <div class="p4u-pop speed-pop" id="speedPop" role="menu">
+        <div class="pop-title">Playback Speed</div>
+        <div id="speedPopList"></div>
+      </div>
     </div>
 
     <div class="p4u-seek-row" id="p4uSeekRow">
@@ -544,13 +665,11 @@
       <div class="p4u-ctrl-group">
         <button type="button" class="p4u-up-btn" id="pcSeekBackBtn" title="Rewind 10s">-10s</button>
         <button type="button" class="p4u-up-btn" id="pcSeekFwdBtn" title="Forward 10s">+10s</button>
-        <select id="pcSpeedSelect" class="p4u-speed-sel" aria-label="Playback speed">
-          <option value="0.5">0.5x</option>
-          <option value="1" selected>1.0x</option>
-          <option value="1.25">1.25x</option>
-          <option value="1.5">1.5x</option>
-          <option value="2">2.0x</option>
-        </select>
+        <div class="p4u-vol-wrap" title="Volume">
+          <button type="button" class="p4u-vol-btn" id="pcMuteBtn" aria-label="Mute or Unmute">🔊</button>
+          <input type="range" class="p4u-vol-range" id="pcVolRange" min="0" max="100" value="100" step="1" aria-label="Volume">
+        </div>
+        <button type="button" class="p4u-up-btn" id="pcSpeedBtn" aria-label="Playback speed">⚡ 1.0x</button>
         {% if _wg and _wg|length >= 1 %}
         <button type="button" class="p4u-up-btn" id="episodesDrawerBtn">^ EPISODES</button>
         {% endif %}
@@ -943,6 +1062,7 @@ function bindPlayerEvents(el) {
       document.getElementById('laptopPop')?.classList.remove('open');
       document.getElementById('audioPop')?.classList.remove('open');
       document.getElementById('subPop')?.classList.remove('open');
+      document.getElementById('speedPop')?.classList.remove('open');
     }
   }
 
@@ -1037,10 +1157,68 @@ document.getElementById('pcSeekFwdBtn')?.addEventListener('click', () => {
   try { if (m && m !== el) m.currentTime = next; } catch (_) {}
   showToast('+10s');
 });
-document.getElementById('pcSpeedSelect')?.addEventListener('change', (e) => {
-  setPlaybackSpeed(e.target.value);
-  showToast('Speed: ' + e.target.value + 'x');
-});
+// Custom Speed Menu (replaces native <select> picker on all devices)
+(function setupCustomSpeedMenu(){
+  const speedBtn = document.getElementById('pcSpeedBtn');
+  const fsSpeed = document.getElementById('fsSpeedBtn');
+  const speedPop = document.getElementById('speedPop');
+  const speedList = document.getElementById('speedPopList');
+  const SPEEDS = ['0.5', '0.75', '1', '1.25', '1.5', '1.75', '2'];
+  let curSpeed = '1';
+
+  function updateSpeedUI(val) {
+    curSpeed = String(val);
+    const lbl = (curSpeed === '1' ? '1.0' : (curSpeed === '2' ? '2.0' : curSpeed)) + 'x';
+    if (speedBtn) speedBtn.textContent = '⚡ ' + lbl;
+    if (fsSpeed) fsSpeed.textContent = lbl;
+    if (speedList) {
+      speedList.innerHTML = '';
+      SPEEDS.forEach((s) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const sLbl = (s === '1' ? '1.0' : (s === '2' ? '2.0' : s)) + 'x' + (s === '1' ? ' (Normal)' : '');
+        const active = s === curSpeed;
+        if (active) b.className = 'active-opt';
+        b.textContent = sLbl + (active ? ' ✓' : '');
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          setPlaybackSpeed(s);
+          updateSpeedUI(s);
+          speedPop?.classList.remove('open');
+          showToast('Speed: ' + (s === '1' ? '1.0' : s) + 'x');
+        };
+        speedList.appendChild(b);
+      });
+    }
+  }
+
+  speedBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ['switchPop', 'laptopPop', 'audioPop', 'subPop'].forEach((id) => document.getElementById(id)?.classList.remove('open'));
+    updateSpeedUI(curSpeed);
+    speedPop?.classList.toggle('open');
+    if (speedPop?.classList.contains('open')) {
+      try { const r = wrapper.getBoundingClientRect(); if (r.bottom < 160 || r.top < -80) wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    }
+  });
+
+  fsSpeed?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const idx = SPEEDS.indexOf(curSpeed);
+    const next = SPEEDS[(idx + 1) % SPEEDS.length];
+    setPlaybackSpeed(next);
+    updateSpeedUI(next);
+    showToast('Speed: ' + (next === '1' ? '1.0' : next) + 'x');
+  });
+
+  document.addEventListener('click', (e) => {
+    if (speedPop && !speedPop.contains(e.target) && !e.target?.closest?.('#pcSpeedBtn')) {
+      speedPop.classList.remove('open');
+    }
+  });
+
+  updateSpeedUI('1');
+})();
 
 document.getElementById('copyWatchLinkBtn')?.addEventListener('click', () => {
   copyTextSafe(location.href, 'Watch link copied!');
@@ -1376,7 +1554,7 @@ function syncFullscreenUI() {
 }
 
 function closeAllPlayerPops() {
-  ['switchPop', 'laptopPop', 'audioPop', 'subPop'].forEach((id) => {
+  ['switchPop', 'laptopPop', 'audioPop', 'subPop', 'speedPop'].forEach((id) => {
     document.getElementById(id)?.classList.remove('open');
   });
 }
@@ -1748,8 +1926,12 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
   const brand = 'AniMovieszoneflix';
   const SCROLL_STYLE_ID = 'amz-track-scroll-style';
   const SCROLL_CSS = `
-    [part*="progress"],[part*="seek"],[class*="progress-bar"],[class*="seek-bar"],[class*="timeline"]{
-      opacity:1 !important;visibility:visible !important;min-height:6px !important;
+    [part*="chrome"],[part*="controls"],[part*="bottom-controls"],[part*="control-bar"],
+    [part*="bottom-bar"],[part*="top-bar"],[part*="progress"],[part*="seek"],
+    [part*="play-button"],[part*="spinner"],[part*="header"],[part*="footer"],
+    [class*="control-bar"],[class*="bottom-bar"],[class*="controls-overlay"],
+    [class*="big-play"],[class*="center-play"],[class*="spinner"],[role="menu"],[role="listbox"]{
+      display:none !important;opacity:0 !important;visibility:hidden !important;pointer-events:none !important;
     }
     [role="menu"]:not([class*="bar"]),
     [role="listbox"]:not([class*="bar"]),
@@ -2156,7 +2338,7 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
     if (!tracks.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding:10px 12px;font-size:12px;color:#94a3b8;line-height:1.45';
-      empty.textContent = 'Audio tracks appear once playback metadata loads (or use the player gear icon).';
+      empty.textContent = 'Audio tracks appear once playback metadata loads.';
       audioList.appendChild(empty);
       return;
     }
@@ -2611,6 +2793,165 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     setInterval(syncFs, 500);
   }
 })();
+
+(function setupCustomVolumeAndFsSpeed(){
+  const muteBtn = document.getElementById('pcMuteBtn');
+  const volRange = document.getElementById('pcVolRange');
+  const fsMute = document.getElementById('fsMuteBtn');
+  const fsVol = document.getElementById('fsVolRange');
+  const fsSpeed = document.getElementById('fsSpeedBtn');
+  const speedSel = document.getElementById('pcSpeedSelect');
+  const VOL_KEY = 'ddstream:vol';
+
+  let savedVol = 1;
+  try {
+    const v = parseFloat(localStorage.getItem(VOL_KEY));
+    if (!isNaN(v) && v >= 0 && v <= 1) savedVol = v;
+  } catch (_) {}
+
+  function applyVol(v, muted) {
+    const clamped = Math.max(0, Math.min(1, Number(v)));
+    const pct = Math.round(clamped * 100);
+    const isMuted = !!muted || pct === 0;
+    const icon = isMuted ? '🔇' : (pct < 45 ? '🔉' : '🔊');
+    [mp, getMediaEl()].forEach((t) => {
+      if (!t) return;
+      try { t.volume = clamped; } catch (_) {}
+      try { t.muted = isMuted; } catch (_) {}
+    });
+    if (mp && mp.shadowRoot) {
+      mp.shadowRoot.querySelectorAll('video, audio').forEach((av) => {
+        try { av.volume = clamped; av.muted = isMuted; } catch (_) {}
+      });
+    }
+    [muteBtn, fsMute].forEach((b) => { if (b) b.textContent = icon; });
+    [volRange, fsVol].forEach((r) => {
+      if (!r) return;
+      r.value = String(isMuted ? 0 : pct);
+      const fill = isMuted ? 0 : pct;
+      r.style.background = 'linear-gradient(90deg, #f59e0b ' + fill + '%, rgba(255,255,255,.18) ' + fill + '%)';
+    });
+    try { localStorage.setItem(VOL_KEY, String(clamped)); } catch (_) {}
+  }
+
+  function toggleMute() {
+    const m = getMediaEl();
+    const curMuted = !!((mp && mp.muted) || (m && m.muted) || (Number(volRange?.value || 100) === 0));
+    if (curMuted) {
+      const restore = savedVol > 0.05 ? savedVol : 0.8;
+      applyVol(restore, false);
+      showToast('Volume: ' + Math.round(restore * 100) + '%');
+    } else {
+      const curV = Number((volRange && volRange.value) || 100) / 100;
+      if (curV > 0.05) savedVol = curV;
+      applyVol(savedVol, true);
+      showToast('Muted');
+    }
+  }
+
+  [muteBtn, fsMute].forEach((b) => b?.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); }));
+  [volRange, fsVol].forEach((r) => {
+    r?.addEventListener('input', (e) => {
+      e.stopPropagation();
+      const v = Number(r.value) / 100;
+      if (v > 0.05) savedVol = v;
+      applyVol(v, v === 0);
+    });
+    r?.addEventListener('click', (e) => e.stopPropagation());
+  });
+
+
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(e.target.tagName)) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const cur = Number((volRange && volRange.value) || 100) / 100;
+      const next = Math.max(0, Math.min(1, cur + (e.key === 'ArrowUp' ? 0.1 : -0.1)));
+      if (next > 0.05) savedVol = next;
+      applyVol(next, next === 0);
+      showToast('Volume: ' + Math.round(next * 100) + '%');
+    }
+  });
+
+  setTimeout(() => applyVol(savedVol, false), 250);
+  if (mp) {
+    mp.addEventListener('volumechange', () => {
+      const m = getMediaEl();
+      const v = Number((mp && mp.volume != null ? mp.volume : (m && m.volume != null ? m.volume : savedVol)));
+      const mu = !!((mp && mp.muted) || (m && m.muted));
+      if (!isNaN(v)) {
+        const pct = mu ? 0 : Math.round(v * 100);
+        const icon = mu || pct === 0 ? '🔇' : (pct < 45 ? '🔉' : '🔊');
+        [muteBtn, fsMute].forEach((b) => { if (b) b.textContent = icon; });
+        [volRange, fsVol].forEach((r) => {
+          if (!r) return;
+          r.value = String(pct);
+          r.style.background = 'linear-gradient(90deg, #f59e0b ' + pct + '%, rgba(255,255,255,.18) ' + pct + '%)';
+        });
+      }
+    });
+  }
+})();
+
+// Custom Center Skip, Stage Tap-to-Toggle & Double-Tap Seek (v74)
+(function setupCustomStageGestures(){
+  const cBack = document.getElementById('centerBackBtn');
+  const cFwd = document.getElementById('centerFwdBtn');
+  const ripL = document.getElementById('p4uTapRippleL');
+  const ripR = document.getElementById('p4uTapRippleR');
+  cBack?.addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('pcSeekBackBtn')?.click(); });
+  cFwd?.addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('pcSeekFwdBtn')?.click(); });
+
+  let centerTimer = null;
+  function flashCenterWhilePlaying() {
+    wrapper.classList.add('show-center-while-playing');
+    clearTimeout(centerTimer);
+    centerTimer = setTimeout(() => { wrapper.classList.remove('show-center-while-playing'); }, 2800);
+  }
+  function flashRipple(el) {
+    if (!el) return;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 520);
+  }
+
+  let lastTapAt = 0;
+  let singleTapTimer = null;
+  wrapper.addEventListener('click', (e) => {
+    if (e.target.closest('button, a, input, select, .p4u-pop, .p4u-top, .p4u-fs-bottom, .p4u-center-cluster')) return;
+    const now = Date.now();
+    const rect = wrapper.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+    if (now - lastTapAt < 290) {
+      clearTimeout(singleTapTimer);
+      lastTapAt = 0;
+      if (relX < 0.38) {
+        document.getElementById('pcSeekBackBtn')?.click();
+        flashRipple(ripL);
+      } else if (relX > 0.62) {
+        document.getElementById('pcSeekFwdBtn')?.click();
+        flashRipple(ripR);
+      } else {
+        togglePlay();
+      }
+      return;
+    }
+    lastTapAt = now;
+    clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => {
+      if (wrapper.classList.contains('controls-hidden')) {
+        if (typeof window.togglePlayerControls === 'function') window.togglePlayerControls(true);
+        flashCenterWhilePlaying();
+      } else if (wrapper.classList.contains('show-center-while-playing')) {
+        wrapper.classList.remove('show-center-while-playing');
+      } else {
+        flashCenterWhilePlaying();
+      }
+    }, 240);
+  });
+})();
+
 window.__bootMoviPlayer();
 </script>
 {% endblock %}
