@@ -692,6 +692,23 @@
     border-color:#f59e0b!important;background:rgba(245,158,11,.18)!important;color:#fde68a!important;
   }
 
+
+  /* === Live 1080P Fix: Isolation, Hide Controls Complete, Control Row Alignment (v83) === */
+  .p4u-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-pseudo-fs):not(.is-landscape-rot){
+    isolation:isolate!important;
+    z-index:1!important;
+  }
+  .p4u-stage.controls-hidden .p4u-center-cluster{
+    display:none!important;
+    opacity:0!important;
+    visibility:hidden!important;
+    pointer-events:none!important;
+  }
+  @media(min-width:769px){
+    .p4u-below-bar .p4u-up-btn{padding:7px 10px!important;font-size:11.5px!important;height:34px!important}
+    .p4u-vol-wrap{height:34px!important}
+  }
+
 </style>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
@@ -947,6 +964,12 @@ let GROUP_INDEX = {{ (_gi if _gi is defined else 0)|tojson }};
 let BUTTON_INDEX = {{ (_bi if _bi is defined else 0)|tojson }};
 
 const wrapper = document.getElementById('playerWrapper');
+window.__closeOtherPops = function(keepId) {
+  ['switchPop', 'laptopPop', 'audioPop', 'subPop', 'speedPop'].forEach((id) => {
+    if (id !== keepId) document.getElementById(id)?.classList.remove('open');
+  });
+};
+
 const mp = document.getElementById('moviPlayer');
 const loadingEl = document.getElementById('playerLoading');
 let currentAudioTrackIdx = 0;
@@ -1176,7 +1199,7 @@ function loadStreamOnActive(url, resumeAt, toastMsg) {
   const onReady = () => {
     applySeek();
     forceUnmuteActive();
-    setPlaybackSpeed(document.getElementById('pcSpeedSelect')?.value || 1);
+    setPlaybackSpeed(window.__currentSpeed || 1);
     hideLoading();
     const p = el.play && el.play();
     if (p && p.then) {
@@ -1376,7 +1399,7 @@ document.getElementById('pcSeekFwdBtn')?.addEventListener('click', () => {
   let curSpeed = '1';
 
   function updateSpeedUI(val) {
-    curSpeed = String(val);
+    curSpeed = String(val); window.__currentSpeed = Number(val) || 1;
     const lbl = (curSpeed === '1' ? '1.0' : (curSpeed === '2' ? '2.0' : curSpeed)) + 'x';
     if (speedBtn) speedBtn.textContent = '⚡ ' + lbl;
     if (fsSpeed) fsSpeed.textContent = lbl;
@@ -2135,9 +2158,18 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
   const brand = 'AniMovieszoneflix';
   const SCROLL_STYLE_ID = 'amz-track-scroll-style';
   const SCROLL_CSS = `
-    video,canvas,[part="video"],[part*="subtitle"],[part*="caption"],[class*="subtitle-display"],[class*="caption-display"],[class*="cue"]{
+    video,canvas,[part="video"]{
+      display:block !important;opacity:1 !important;visibility:visible !important;
+      width:100% !important;height:100% !important;object-fit:contain !important;
+      position:relative !important;z-index:1 !important;
+    }
+    [part*="subtitle"],[part*="caption"],[class*="subtitle-display"],[class*="caption-display"],[class*="cue"]{
       display:block !important;opacity:1 !important;visibility:visible !important;
     }
+    [class*="transcript"]:not(:has(video)):not(:has(canvas)),
+    [part*="transcript"]:not(:has(video)):not(:has(canvas)),
+    [class*="drawer"]:not(:has(video)):not(:has(canvas)),
+    [part*="drawer"]:not(:has(video)):not(:has(canvas)),
     [part*="controls"]:not(:has(video)):not(:has(canvas)),
     [part*="bottom-controls"]:not(:has(video)):not(:has(canvas)),
     [part*="control-bar"]:not(:has(video)):not(:has(canvas)),
@@ -2679,6 +2711,8 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
     }
   });
 
+  let _trackPollCnt = 0;
+  const _trackPollTimer = setInterval(() => { _trackPollCnt++; renderAudioMenu(); renderSubMenu(); if (_trackPollCnt >= 12) clearInterval(_trackPollTimer); }, 1000);
   ['loadedmetadata', 'loadeddata', 'canplay', 'playing'].forEach((ev) => {
     mp?.addEventListener(ev, () => {
       renderAudioMenu();
