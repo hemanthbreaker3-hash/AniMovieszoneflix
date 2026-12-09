@@ -1213,6 +1213,7 @@ function loadStreamOnActive(url, resumeAt, toastMsg) {
   el.addEventListener('error', () => { hideLoading(); }, { once: true });
   el.src = url;
   if (typeof el.load === 'function') el.load();
+  setTimeout(() => { hideLoading(); syncPlayUI(); }, 4000);
   if (toastMsg) showToast(toastMsg);
 }
 
@@ -1220,7 +1221,7 @@ function bindPlayerEvents(el) {
   if (!el || el._p4uBound) return;
   el._p4uBound = true;
   el.addEventListener('play', () => { if (el === activeEl()) syncPlayUI(); });
-  el.addEventListener('playing', () => { if (el === activeEl()) { wrapper.classList.remove('is-paused-preview'); setTimeout(captureVideoFrameSnapshot, 350); stallRetries = 0; isBuffering = false; lastProgressAt = Date.now(); syncPlayUI(); hideLoading(); scheduleStallRecovery(); } });
+  el.addEventListener('playing', () => { if (el === activeEl()) { if (typeof window.__applySavedVol === 'function') window.__applySavedVol(); wrapper.classList.remove('is-paused-preview'); setTimeout(captureVideoFrameSnapshot, 350); stallRetries = 0; isBuffering = false; lastProgressAt = Date.now(); syncPlayUI(); hideLoading(); scheduleStallRecovery(); } });
   el.addEventListener('pause', () => { if (el === activeEl()) { captureVideoFrameSnapshot(); wrapper.classList.add('is-paused-preview'); syncPlayUI(); clearStallWatch(); } });
   el.addEventListener('ended', () => { if (el === activeEl()) { syncPlayUI(); clearStallWatch(); if (typeof window.__triggerAutoNextEpisode === 'function') window.__triggerAutoNextEpisode(); } });
   el.addEventListener('waiting', () => { if (el === activeEl()) { isBuffering = true; showLoading(); if (!recoveryInFlight) scheduleStallRecovery(); } });
@@ -1244,7 +1245,7 @@ function bindPlayerEvents(el) {
     }
   });
   el.addEventListener('loadedmetadata', () => {
-    if (el === activeEl()) hideLoading();
+    if (el === activeEl()) { hideLoading(); if (typeof window.__applySavedVol === 'function') window.__applySavedVol(); }
     if (el === activeEl() && pendingResume > 5) {
       try { el.currentTime = pendingResume; } catch (_) {}
       pendingResume = 0;
@@ -2344,6 +2345,16 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
       if (!sr) return;
       enforceShadowMenuScroll(sr);
       bindShadowScrollGuards(sr);
+      // Remove/hide any built-in movi-player Transcript drawer/search overlay
+      sr.querySelectorAll('input[placeholder*="transcript" i], [class*="transcript" i], [part*="transcript" i], [aria-label*="transcript" i]').forEach((el) => {
+        const box = el.closest('[class*="panel" i],[class*="drawer" i],[class*="modal" i],[class*="overlay" i],div') || el;
+        if (box && !box.querySelector('video, canvas')) {
+          box.style.setProperty('display', 'none', 'important');
+          box.style.setProperty('visibility', 'hidden', 'important');
+          box.style.setProperty('pointer-events', 'none', 'important');
+        }
+      });
+
       const w = document.createTreeWalker(sr, NodeFilter.SHOW_TEXT, null);
       let n;
       while ((n = w.nextNode())) {
@@ -3150,6 +3161,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     }
   });
 
+  window.__applySavedVol = () => applyVol(savedVol, false);
   setTimeout(() => applyVol(savedVol, false), 250);
   if (mp) {
     mp.addEventListener('volumechange', () => {
