@@ -709,6 +709,11 @@
     .p4u-vol-wrap{height:34px!important}
   }
 
+
+  /* === Seek Tooltip Z-Index Fix (v86) === */
+  .p4u-seek-row{position:relative!important;z-index:25!important;overflow:visible!important}
+  .p4u-seek-tip{z-index:60!important}
+
 </style>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
@@ -970,7 +975,7 @@ window.__closeOtherPops = function(keepId) {
   });
 };
 
-const mp = document.getElementById('moviPlayer');
+let mp = document.getElementById('moviPlayer');
 const loadingEl = document.getElementById('playerLoading');
 let currentAudioTrackIdx = 0;
 
@@ -2345,13 +2350,18 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
       if (!sr) return;
       enforceShadowMenuScroll(sr);
       bindShadowScrollGuards(sr);
-      // Remove/hide any built-in movi-player Transcript drawer/search overlay
+
+      // Remove/hide any built-in movi-player Transcript drawer/header completely
       sr.querySelectorAll('input[placeholder*="transcript" i], [class*="transcript" i], [part*="transcript" i], [aria-label*="transcript" i]').forEach((el) => {
-        const box = el.closest('[class*="panel" i],[class*="drawer" i],[class*="modal" i],[class*="overlay" i],div') || el;
-        if (box && !box.querySelector('video, canvas')) {
-          box.style.setProperty('display', 'none', 'important');
-          box.style.setProperty('visibility', 'hidden', 'important');
-          box.style.setProperty('pointer-events', 'none', 'important');
+        let cur = el;
+        while (cur && cur !== sr && cur.parentElement && cur.parentElement !== sr) {
+          if (cur.parentElement.querySelector('video, canvas')) break;
+          cur = cur.parentElement;
+        }
+        if (cur && !cur.querySelector('video, canvas')) {
+          cur.style.setProperty('display', 'none', 'important');
+          cur.style.setProperty('visibility', 'hidden', 'important');
+          cur.style.setProperty('pointer-events', 'none', 'important');
         }
       });
 
@@ -2738,10 +2748,12 @@ try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch
 
 function forceMoviSoftwareAttributeReload() {
   if (!mp) return false;
-  if (!mp.hasAttribute('sw')) mp.setAttribute('sw', '');
   triedSoftDecode = true;
+  const curT = Number((mp && mp.currentTime) || 0);
   try { if (typeof renderSwitchMenu === 'function') renderSwitchMenu(); } catch (_) {}
   const activeUrl = (usedBackendFallback && BACKEND_STREAM_URL) ? BACKEND_STREAM_URL : STREAM_URL;
+  if (typeof window.__remountMoviWithSw === 'function') return window.__remountMoviWithSw(activeUrl, curT, 'Switching to software decode…');
+  if (!mp.hasAttribute('sw')) mp.setAttribute('sw', '');
   showToast('Using AniMovieszoneflix software decoding…');
   recoverStream(activeUrl);
   return true;
@@ -3352,6 +3364,57 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     seekRange.addEventListener('pointerleave', () => seekTip.classList.remove('show'));
     seekRange.addEventListener('change', () => setTimeout(() => seekTip.classList.remove('show'), 400));
   }
+})();
+
+
+// Remount <movi-player> cleanly when switching to software decode (sw="")
+window.__remountMoviWithSw = function(url, resumeAt, toastMsg) {
+  const oldMp = document.getElementById('moviPlayer');
+  if (!oldMp || !oldMp.parentNode) return false;
+  const fresh = document.createElement('movi-player');
+  for (const attr of Array.from(oldMp.attributes)) {
+    if (attr.name !== 'src') fresh.setAttribute(attr.name, attr.value);
+  }
+  fresh.setAttribute('sw', '');
+  fresh.id = 'moviPlayer';
+  oldMp.replaceWith(fresh);
+  mp = fresh;
+  bindPlayerEvents(fresh);
+  if (typeof window.__rebindMoviSeekAndVol === 'function') window.__rebindMoviSeekAndVol(fresh);
+  loadStreamOnActive(url || ((usedBackendFallback && BACKEND_STREAM_URL) ? BACKEND_STREAM_URL : STREAM_URL), resumeAt, toastMsg || 'Switched to software decode…');
+  return true;
+};
+
+// Auto-detect black canvas (10-bit HEVC hardware decode failure) and switch to software decode
+(function watchBlackCanvas(){
+  let blackChecks = 0;
+  const timer = setInterval(() => {
+    if (triedSoftDecode || !mp) { clearInterval(timer); return; }
+    const m = getMediaEl();
+    const ct = Number((mp && mp.currentTime) || (m && m.currentTime) || 0);
+    const playing = !!(wrapper.classList.contains('is-playing') && ct > 2.0);
+    if (!playing) return;
+    try {
+      const cvs = mp.shadowRoot && mp.shadowRoot.querySelector('canvas');
+      if (cvs && cvs.width > 16 && cvs.height > 16) {
+        const ctx = cvs.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          let nonBlack = false;
+          for (const [rx, ry] of [[0.25,0.25],[0.5,0.5],[0.75,0.25],[0.25,0.75],[0.75,0.75]]) {
+            const px = ctx.getImageData(Math.floor(cvs.width * rx), Math.floor(cvs.height * ry), 1, 1).data;
+            if (px[0] > 4 || px[1] > 4 || px[2] > 4) { nonBlack = true; break; }
+          }
+          if (nonBlack) { clearInterval(timer); return; }
+          blackChecks++;
+          if (blackChecks >= 3) {
+            clearInterval(timer);
+            triedSoftDecode = true;
+            window.__remountMoviWithSw(null, ct, 'Switching to software decode for crisp video…');
+          }
+        }
+      }
+    } catch (_) {}
+  }, 1200);
 })();
 
 window.__bootMoviPlayer();
