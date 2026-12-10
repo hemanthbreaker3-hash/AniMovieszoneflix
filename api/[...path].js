@@ -389,7 +389,6 @@ async function getSettingsState(db, req = null) {
     access_mode: runtime.access_mode || 'all',
     filestore_bot_username: fsUser,
     miniapp_force: runtime.miniapp_force === true,
-    miniapp_fsub_enabled: Boolean((Array.isArray(runtime.miniapp_fsub) && runtime.miniapp_fsub.length) || (Array.isArray(runtime.runtime_fsub) && runtime.runtime_fsub.length)),
     miniapp_bot_username: String(runtime.miniapp_bot_username || '').trim().replace(/^@+/, ''),
     base_url: cloudflareUrl || validPublicUrl(map.base_url) || vercelUrl || '',
     backend_url: cloudflareUrl || validPublicUrl(map.backend_url) || '',
@@ -1181,7 +1180,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
   <div class="topbar-inner">
     <a class="topbar-logo" href="/" title="AniMovieszoneflix Home">
       <span class="brand-lockup">
-        <span class="brand-mark" aria-hidden="true"><span>AMZ</span></span>
+        <span class="brand-mark" aria-hidden="true"><span>HYT</span></span>
         <span class="brand-word">AniMovieszoneflix</span><span class="brand-sub">MOVIES · SERIES · BEYOND LIMITS</span>
       </span>
     </a>
@@ -3298,21 +3297,12 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   /* Mobile Vertical: full edge-to-edge player + touch-scrollable popups */
   @media (max-width: 768px) {
     .watch-grid { margin-top: 8px; gap: 12px; }
-    .p4u-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-pseudo-fs) {
-      width: calc(100% + 28px) !important;
-      max-width: none !important;
-      margin-left: -14px !important;
-      margin-right: -14px !important;
-      border-radius: 0 !important;
-      border-left: 0 !important;
-      border-right: 0 !important;
-    }
-    @media (max-width: 600px) {
-      .p4u-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-pseudo-fs) {
-        width: calc(100% + 20px) !important;
-        margin-left: -10px !important;
-        margin-right: -10px !important;
-      }
+    .p4u-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-pseudo-fs):not(.is-landscape-rot) {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin-left: 0 !important;
+      margin-right: 0 !important;
+      border-radius: 14px !important;
     }
     .p4u-stage:not(:fullscreen):not(:-webkit-full-screen):not(.is-pseudo-fs) .p4u-pop.open {
       position: fixed !important;
@@ -3381,6 +3371,30 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
     background: rgba(15,18,28,.85); color: #fff; border: 1px solid rgba(255,255,255,.18);
     border-radius: 8px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer; outline: none;
   }
+  .p4u-stage.is-landscape-rot{
+    position:fixed!important;top:50%!important;left:50%!important;
+    width:100dvh!important;height:100vw!important;max-width:none!important;max-height:none!important;
+    aspect-ratio:auto!important;margin:0!important;border-radius:0!important;border:0!important;
+    transform:translate(-50%,-50%) rotate(90deg)!important;transform-origin:center center!important;
+    z-index:99999!important;
+  }
+  .p4u-show-ctrl-pill{
+    position:absolute;right:14px;bottom:14px;z-index:58;
+    display:none;align-items:center;gap:6px;height:32px;padding:0 12px;
+    border-radius:999px;border:1px solid rgba(255,122,0,.55);
+    background:rgba(11,14,20,.88);backdrop-filter:blur(10px);
+    color:#fde68a;font-size:11.5px;font-weight:800;cursor:pointer;
+    box-shadow:0 8px 24px rgba(0,0,0,.65);
+  }
+  .p4u-stage.controls-hidden .p4u-show-ctrl-pill{display:inline-flex!important}
+  @media(max-width:640px){
+    .p4u-top{padding:8px 10px 12px!important;gap:6px!important}
+    .p4u-circle-btn,.p4u-back-btn{width:30px!important;height:30px!important}
+    .p4u-below-bar{flex-direction:column!important;align-items:stretch!important;gap:8px!important;padding:10px!important}
+    .p4u-below-bar > div{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;width:100%!important}
+    .p4u-below-bar .p4u-up-btn{width:100%!important;justify-content:center!important;padding:0 8px!important;height:36px!important;font-size:11.5px!important}
+    .p4u-below-bar .p4u-ep-pill{width:100%!important;justify-content:center!important;height:36px!important}
+  }
 </style>`;
 
   const content = `
@@ -3393,6 +3407,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
     <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
   </button>
   <div class="p4u-loading" id="playerLoading"><div class="p4u-spinner"></div></div>
+  <button type="button" class="p4u-show-ctrl-pill" id="p4uShowCtrlPill" aria-label="Show Controls">👁 Show Controls</button>
 
   <div class="p4u-top">
     <div class="p4u-title-wrap">
@@ -3405,13 +3420,11 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
       </div>
     </div>
     <div class="p4u-top-actions">
-      <button type="button" class="p4u-circle-btn" id="pcTopSwitchBtn" title="Switch Quality / Source" aria-label="Switch Quality or Source"><svg viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcLaptopBtn" title="External Player" aria-label="External Player"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcDownloadBtn" title="Download" aria-label="Download"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcFitBtn" title="Fit / Fill" aria-label="Fit or Fill"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcRetryBtn" title="Retry" aria-label="Retry"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4.8 9a8 8 0 0 1 13.4-2L20 12M4 17v-5h5"/><path d="M19.2 15a8 8 0 0 1-13.4 2L4 12"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcShareBtn" title="Share" aria-label="Share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
-      <button type="button" class="p4u-circle-btn" id="pcTopHideBtn" title="Hide Controls" aria-label="Hide Controls"><svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcTopFsBtn" title="Fullscreen" aria-label="Fullscreen"><svg id="topFsIcon" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
     </div>
   </div>
@@ -3423,7 +3436,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${watchGroups.length >= 1 ? '<button type="button" class="p4u-up-btn" id="episodesDrawerBtn">^ EPISODES</button>' : ''}
         <button type="button" class="p4u-up-btn" id="pcSwitchBtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg> Switch</button>
-        <button type="button" class="p4u-up-btn" id="pcHideCtrlBtn" aria-pressed="false" title="Hide or show player overlay controls">👁 Hide Controls</button>
+        <button type="button" class="p4u-up-btn" id="pcHideCtrlBtn" aria-pressed="false" title="Hide or show player overlay controls">👁 Hide</button>
       </div>
       <button type="button" class="p4u-ep-pill" id="nextGroupBtn" disabled>Next Episode →</button>
     </div>
@@ -3676,7 +3689,7 @@ function loadStreamOnActive(url, resumeAt, toastMsg) {
     wrapper.classList.toggle('controls-hidden', !visible);
     syncMoviShadow(visible);
     if (belowHideBtn) {
-      belowHideBtn.textContent = visible ? '👁 Hide Controls' : '👁 Show Controls';
+      belowHideBtn.textContent = visible ? '👁 Hide' : '👁 Show';
       belowHideBtn.setAttribute('aria-pressed', String(!visible));
       belowHideBtn.classList.toggle('is-active', !visible);
     }
@@ -3697,6 +3710,7 @@ function loadStreamOnActive(url, resumeAt, toastMsg) {
   };
 
   belowHideBtn?.addEventListener('click', (e) => { e.stopPropagation(); setVisible(!visible); });
+  document.getElementById('p4uShowCtrlPill')?.addEventListener('click', (e) => { e.stopPropagation(); setVisible(true); });
   topHideBtn?.addEventListener('click', (e) => { e.stopPropagation(); setVisible(!visible); });
 
   wrapper.addEventListener('pointerdown', () => { forceUnmuteActive(); }, { once: true, capture: true });
@@ -3740,9 +3754,22 @@ function syncPlayUI() {
 });
 
 // Keyboard shortcuts
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && wrapper.classList.contains('is-pseudo-fs')) {
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (document.fullscreenElement || document.webkitFullscreenElement || wrapper.classList.contains('is-pseudo-fs') || wrapper.classList.contains('is-landscape-rot'))) {
     e.preventDefault();
+    e.stopPropagation();
+    wrapper.classList.remove('is-landscape-rot');
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      try { Promise.resolve(exitFn && exitFn.call(document)).catch(() => {}); } catch (_) {}
+    }
+    exitPseudoFullscreen();
+  }
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (wrapper.classList.contains('is-pseudo-fs') || wrapper.classList.contains('is-landscape-rot'))) {
+    e.preventDefault();
+    wrapper.classList.remove('is-landscape-rot');
     exitPseudoFullscreen();
     return;
   }
@@ -3783,6 +3810,7 @@ function renderSwitchMenu() {
     };
     swList.appendChild(el);
   });
+
   const swDecBtn = document.createElement('button');
   swDecBtn.type = 'button';
   const isSwActive = !!(mp && mp.hasAttribute('sw'));
@@ -4389,7 +4417,6 @@ let RESUME_KEY = 'ddstream:pos:' + SHORT_CODE;
 let pendingResume = 0;
 try { pendingResume = parseFloat(localStorage.getItem(RESUME_KEY)) || 0; } catch (_) {}
 
-
 (function rebrandPlayerShadow(){
   const brand = 'AniMovieszoneflix';
   const scrub = () => {
@@ -4487,12 +4514,14 @@ function scheduleStallRecovery() {
     const curEl = activeEl();
     if (!curEl || curEl.ended || (curEl.paused === true && !isBuffering)) return;
     if (Date.now() - lastProgressAt < waitMs) { scheduleStallRecovery(); return; }
+
     if (stallRetries >= 2) {
       if (!usedBackendFallback && BACKEND_STREAM_URL !== STREAM_URL) {
         usedBackendFallback = true;
         stallRetries = 0;
         showToast('Switching to direct stream for smoother playback…');
         recoverStream(BACKEND_STREAM_URL);
+
       } else {
         hideLoading();
         showToast('Buffering slow — tap Retry or use External Player');
@@ -4545,6 +4574,7 @@ function recoverStream(url) {
       usedBackendFallback = true;
       showToast('Trying direct backup stream…');
       recoverStream(BACKEND_STREAM_URL);
+
     } else {
       hideLoading();
       showToast('Stream error — tap Retry or use External Player');
@@ -5148,119 +5178,6 @@ export default async function handler(req, res) {
             { name: 'Series', slug: 'series' },
           ];
       sendJson(res, 200, { items });
-      return;
-    }
-
-    
-
-
-    if (req.method === 'GET' && pathname.startsWith('/api/m3u/')) {
-      const code = pathname.slice('/api/m3u/'.length).split('/')[0];
-      const fileDoc = await db.collection('files').findOne({ short_code: code });
-      const fname = (fileDoc && fileDoc.filename) || `${code}.mkv`;
-      const origin = state.cloudflare_url || `https://${req.headers.host || 'localhost'}`;
-      const streamUrl = `${String(origin).replace(/\/+$/, '')}/stream/${encodeURIComponent(code)}/${encodeURIComponent(fname)}`;
-      const m3u = `#EXTM3U\n#EXTINF:-1,${fname}\n${streamUrl}\n`;
-      const safeName = String(fname).replace(/\.[^/.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '_') || code;
-      res.statusCode = 200;
-      res.setHeader('Content-Type', 'audio/x-mpegurl; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeName}.m3u"`);
-      res.end(m3u);
-      return;
-    }
-
-    if (req.method === 'POST' && pathname === '/api/miniapp/handoff') {
-      let body = {};
-      try { body = JSON.parse(await readRawBody(req) || '{}'); } catch {}
-      let path = String((body && body.path) || '/').trim();
-      if (!path.startsWith('/') || path.startsWith('//')) path = '/';
-      const code = crypto.randomBytes(4).toString('hex');
-      try {
-        await db.collection('miniapp_handoffs').insertOne({
-          _id: code,
-          path: path.slice(0, 512),
-          created_at: new Date(),
-        });
-      } catch {}
-      sendJson(res, 200, { code });
-      return;
-    }
-
-    if (req.method === 'POST' && pathname === '/api/miniapp/check-fsub') {
-      let body = {};
-      try { body = JSON.parse(await readRawBody(req) || '{}'); } catch {}
-      const initData = String((body && body.initData) || '').trim();
-      const runtime = (await db.collection('site_settings').findOne({ _id: 'runtime' })) || {};
-      let fsubList = Array.isArray(runtime.miniapp_fsub) && runtime.miniapp_fsub.length
-        ? runtime.miniapp_fsub
-        : (Array.isArray(runtime.runtime_fsub) ? runtime.runtime_fsub : []);
-      if (!fsubList.length) {
-        sendJson(res, 200, { ok: true, missing: [] });
-        return;
-      }
-      const tokens = [runtime.miniapp_bot_token, process.env.BOT_TOKEN].map((t) => String(t || '').trim()).filter(Boolean);
-      let uid = null;
-      let activeToken = tokens[0] || '';
-      try {
-        const sp = new URLSearchParams(initData);
-        const hashHex = sp.get('hash') || '';
-        sp.delete('hash');
-        const checkStr = Array.from(sp.entries())
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([k, v]) => `${k}=${v}`)
-          .join('\n');
-        for (const tok of tokens) {
-          const secret = crypto.createHmac('sha256', 'WebAppData').update(tok).digest();
-          const calc = crypto.createHmac('sha256', secret).update(checkStr).digest('hex');
-          if (hashHex && calc.length === hashHex.length && crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hashHex))) {
-            const u = JSON.parse(sp.get('user') || '{}');
-            if (u && u.id) { uid = Number(u.id); activeToken = tok; break; }
-          }
-        }
-      } catch {}
-      if (!uid || !activeToken) {
-        sendJson(res, 200, { ok: false, missing: [], reason: 'invalid_init_data' });
-        return;
-      }
-      const missing = [];
-      for (const rawCid of fsubList) {
-        const cid = String(rawCid || '').trim();
-        if (!cid) continue;
-        let joined = false;
-        for (const tok of tokens) {
-          try {
-            const r = await fetch(`https://api.telegram.org/bot${tok}/getChatMember?chat_id=${encodeURIComponent(cid)}&user_id=${uid}`);
-            const j = await r.json();
-            const st = String(j?.result?.status || '').toLowerCase();
-            if (j?.ok && (st === 'member' || st === 'administrator' || st === 'creator' || (st === 'restricted' && j?.result?.is_member))) {
-              joined = true;
-              break;
-            }
-          } catch {}
-        }
-        if (!joined) {
-          let title = `Channel ${cid}`;
-          let url = '';
-          for (const tok of tokens) {
-            try {
-              const r = await fetch(`https://api.telegram.org/bot${tok}/getChat?chat_id=${encodeURIComponent(cid)}`);
-              const j = await r.json();
-              if (j?.ok && j.result) {
-                title = j.result.title || (j.result.username ? `@${j.result.username}` : title);
-                url = j.result.username ? `https://t.me/${j.result.username}` : (j.result.invite_link || '');
-                if (!url) {
-                  const ir = await fetch(`https://api.telegram.org/bot${tok}/createChatInviteLink?chat_id=${encodeURIComponent(cid)}`);
-                  const ij = await ir.json();
-                  if (ij?.ok && ij.result?.invite_link) url = ij.result.invite_link;
-                }
-                if (url) break;
-              }
-            } catch {}
-          }
-          missing.push({ title, url });
-        }
-      }
-      sendJson(res, 200, { ok: missing.length === 0, missing });
       return;
     }
 
@@ -5929,6 +5846,27 @@ export default async function handler(req, res) {
       if (!fileData) {
         sendJson(res, 404, { detail: 'Link not found' });
         return;
+      }
+      if (fileData.external_url) {
+        try {
+          let pr = await fetch(fileData.external_url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(6000) });
+          if (pr.status === 403 || pr.status === 405 || pr.status === 501) {
+            pr = await fetch(fileData.external_url, { method: 'GET', headers: { Range: 'bytes=0-0' }, redirect: 'follow', signal: AbortSignal.timeout(6000) });
+          }
+          if (!pr.ok) {
+            sendHtml(res, 410, renderBaseLayout({
+              title: 'Watch Link Dead',
+              content: '<div class="page-hero"><h1>Watch Link Dead</h1><p>The source download link for this file is offline or removed (HTTP ' + pr.status + ').</p></div>',
+            }));
+            return;
+          }
+        } catch (_) {
+          sendHtml(res, 410, renderBaseLayout({
+            title: 'Watch Link Dead',
+            content: '<div class="page-hero"><h1>Watch Link Dead</h1><p>The source download link for this file is unreachable.</p></div>',
+          }));
+          return;
+        }
       }
 
       // Title context for prev/next, switch, related groups (works on Vercel website)
