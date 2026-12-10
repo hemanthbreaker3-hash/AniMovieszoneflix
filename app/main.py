@@ -333,9 +333,68 @@ async def index(request: Request):
     )
 
 
+@app.api_route("/watch", methods=["GET", "HEAD"])
+async def watch_page_query(request: Request):
+    """Support /watch?path=<code>, /watch?code=<code>, or /watch?url=<download_url>."""
+    from urllib.parse import unquote
+    raw_path = (request.query_params.get("path") or request.query_params.get("code") or "").strip()
+    raw_url = (request.query_params.get("url") or "").strip()
+    if raw_path:
+        from app.utils.helpers import extract_any_playable_short_code
+        code = extract_any_playable_short_code(unquote(raw_path)) or raw_path.strip("/").split("/")[-1]
+        if code:
+            return await watch_page(request, code)
+    if raw_url:
+        from app.utils.helpers import extract_any_playable_short_code
+        code = extract_any_playable_short_code(raw_url)
+        if code:
+            return await watch_page(request, code)
+        return await watch_page(request, "ext")
+    raise HTTPException(status_code=404, detail="Watch target not specified")
+
+
 @app.api_route("/watch/{short_code}", methods=["GET", "HEAD"])
 async def watch_page(request: Request, short_code: str):
-    file_data = await files_col.find_one({"short_code": short_code})
+    if short_code == "ext":
+        ext_url = (request.query_params.get("url") or "").strip()
+        if not ext_url or not ext_url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="Valid external media url is required")
+        import hashlib as _hl
+        from urllib.parse import urlparse as _up, unquote as _uq
+        ext_code = "ext_" + _hl.sha1(ext_url.encode("utf-8")).hexdigest()[:12]
+        path_name = _uq(_up(ext_url).path.rstrip("/").split("/")[-1]) or "video.mp4"
+        req_name = (request.query_params.get("name") or "").strip()
+        file_data = await files_col.find_one({"short_code": ext_code})
+        if not file_data:
+            file_data = {
+                "short_code": ext_code,
+                "filename": req_name or path_name,
+                "mime_type": "video/mp4",
+                "file_size": 0,
+                "external_url": ext_url,
+                "access_count": 0,
+            }
+            try:
+                await files_col.insert_one({
+                    "file_id": ext_code,
+                    "file_unique_id": ext_code,
+                    "filename": file_data["filename"],
+                    "mime_type": "video/mp4",
+                    "file_size": 0,
+                    "uploader_id": 0,
+                    "created_at": datetime.utcnow(),
+                    "expiry_time": None,
+                    "access_count": 0,
+                    "short_code": ext_code,
+                    "chat_id": 0,
+                    "message_id": 0,
+                    "external_url": ext_url,
+                })
+            except Exception:
+                pass
+        short_code = ext_code
+    else:
+        file_data = await files_col.find_one({"short_code": short_code})
     if not file_data:
         raise HTTPException(status_code=404, detail="Link not found")
 
@@ -551,6 +610,15 @@ async def get_tracks(short_code: str):
         _TRACKS_CACHE[short_code] = (now, cached)
         return JSONResponse(cached, headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
 
+    if file_data.get("external_url") and not (file_data.get("chat_id") or file_data.get("storage_chat_id")):
+        return JSONResponse({
+            "video_tracks": [],
+            "audio_tracks": [],
+            "subtitle_tracks": [],
+            "has_multiple_audio": False,
+            "external": True,
+        })
+
     client = session_manager.bot_client or session_manager.get_client()
     if not client:
         raise HTTPException(status_code=503, detail="Telegram session unavailable")
@@ -607,6 +675,8 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
         raise HTTPException(status_code=404, detail="File not found")
     if audio < 0 or audio > 32:
         raise HTTPException(status_code=400, detail="Invalid audio track")
+    if file_data.get("external_url") and not (file_data.get("chat_id") or file_data.get("storage_chat_id")):
+        raise HTTPException(status_code=422, detail="Remux is only required for Telegram-hosted media")
 
     clients = session_manager.get_all_clients()
     if not clients and session_manager.bot_client is None:

@@ -11,6 +11,7 @@ from app.database.connection import (
     db,
     settings,
     settings_col,
+    files_col,
     get_active_cloudflare_url,
     get_active_website_url,
 )
@@ -160,7 +161,14 @@ async def rewrite_all_stored_catalog_buttons(cloudflare_base: str | None) -> int
     return updated_count
 
 
+_SETTINGS_CACHE: dict = {'data': None, 'ts': 0.0}
+
+
 async def get_settings():
+    import time as _t
+    now = _t.monotonic()
+    if _SETTINGS_CACHE['data'] is not None and (now - _SETTINGS_CACHE['ts']) < 15.0:
+        return dict(_SETTINGS_CACHE['data'])
     doc = await site_settings.find_one({'_id': 'runtime'}) or {}
     rows = await settings_col.find(
         {'key': {'$in': ['base_url', 'backend_url', 'ngrok_url', 'cloudflare_url', 'vercel_url', 'website_urls']}},
@@ -174,7 +182,7 @@ async def get_settings():
         website_urls = [str(website_urls)] if website_urls else []
     website_urls = [u for u in website_urls if not is_trycloudflare_url(str(u))]
     fs_user = (doc.get('filestore_bot_username') or '').strip().lstrip('@')
-    return {
+    res = {
         'downloads_enabled': doc.get('downloads_enabled', True),
         'streaming_enabled': doc.get('streaming_enabled', True),
         'built_in_player_enabled': doc.get('built_in_player_enabled', True),
@@ -191,6 +199,10 @@ async def get_settings():
         'vercel_url': urls.get('vercel_url') or os.getenv('WEBSITE_URL', '') or (web_url if not is_trycloudflare_url(web_url) else ''),
         'website_urls': website_urls,
     }
+    _SETTINGS_CACHE['data'] = res
+    _SETTINGS_CACHE['ts'] = now
+    return dict(res)
+
 
 
 async def backfill_tmdb_backdrops(limit: int = 200) -> int:
@@ -1120,7 +1132,8 @@ async def download_m3u_playlist(short_code: str, request: Request):
     file_data = await files_col.find_one({'short_code': short_code})
     fname = (file_data or {}).get('filename') or f'{short_code}.mkv'
     base = str(request.base_url).rstrip('/')
-    stream_url = f"{base}/stream/{short_code}/{quote(str(fname))}"
+    ext_url = (file_data or {}).get('external_url')
+    stream_url = ext_url if (ext_url and str(ext_url).startswith(('http://', 'https://'))) else f"{base}/stream/{short_code}/{quote(str(fname))}"
     m3u = f"#EXTM3U\n#EXTINF:-1,{fname}\n{stream_url}\n"
     safe_name = re.sub(r'[^A-Za-z0-9._-]+', '_', str(fname).rsplit('.', 1)[0]) or short_code
     return Response(
