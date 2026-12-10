@@ -23,7 +23,7 @@ from app.admin.routes import router as admin_router
 from app.cms import router as cms_router, get_settings, seed_categories, serialize_catalog_doc, backfill_tmdb_backdrops
 from app.shorteners import (
     gate_request, verify_key, config as shortener_config, create_shortlink,
-    get_key_page, is_protected_title_target,
+    get_key_page, is_protected_title_target, _request_origin, _is_https_request,
 )
 from app.utils.ngrok_tunnel import (
     apply_auto_cloudflare_url,
@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI):
         await create_indexes()
         await load_custom_settings()
         await seed_categories()
+        # Background: fill landscape backdrops for existing catalog pages from TMDB
         async def _bg_backfill():
             try:
                 await backfill_tmdb_backdrops(limit=100)
@@ -147,10 +148,10 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
         from app.utils.duckdns import stop_duckdns_updater
-        await stop_duckdns_updater()
         from app.utils.dynu import stop_updater as stop_dynu_updater
-        await stop_dynu_updater()
         from app.utils.dynv6 import stop_dynv6_updater
+        await stop_duckdns_updater()
+        await stop_dynu_updater()
         await stop_dynv6_updater()
         await stop_cloudflare_auto_tunnel()
         await session_manager.stop()
@@ -224,48 +225,55 @@ async def verify_site_key(request: Request):
 
 @app.get("/get-key-start")
 async def start_key_flow(request: Request, target: str = "/"):
-    import secrets, time
+    import secrets, time, random
     if not is_protected_title_target(target, request.url.hostname):
-        raise HTTPException(400, "Shortener verification is available only for /title/* pages")
+        raise HTTPException(400, "Shortener verification is available only for /title/* and /watch* pages")
     cfg = await shortener_config()
-    providers = cfg.get("shorteners", [])
-    providers = [x for x in providers if x.get("url") and x.get("api_key")]
+    providers = [x for x in (cfg.get("shorteners") or []) if x.get("url") and x.get("api_key")]
     if not cfg.get("enabled") or not providers:
         raise HTTPException(503, "No active shortener configured")
-    import random
     provider = random.choice(providers)
     token, key = secrets.token_urlsafe(24), secrets.token_urlsafe(9)
     expiry = max(1, int(cfg.get("expiry_seconds", 300)))
     now = int(time.time())
-    host = str(request.base_url).rstrip("/")
+    host = _request_origin(request)
     landing = f"{host}/get-key/{token}"
     await db.access_keys.insert_one({
         "token": token,
         "key": key,
         "target": target,
         "scope": "site",
+        "verified": False,
         "created_at": now,
         "expires_at": now + expiry,
     })
     try:
-        # Format: https://shortlinkgenerator.onrender.com/api?api=KEY&url=DEST&format=json
         short_url = await create_shortlink(provider["url"], provider["api_key"], landing)
     except Exception as exc:
         logger.exception("Shortener API failed")
         raise HTTPException(502, f"Shortener API failed: {type(exc).__name__}: {exc}")
-    return RedirectResponse(short_url, status_code=302)
+    return RedirectResponse(short_url, status_code=302, headers={"Cache-Control": "no-store"})
 
 @app.get("/get-key/{token}")
 async def show_generated_key(request: Request, token: str):
     return await get_key_page(request, token)
 
 @app.get("/key-copied/{token}")
-async def key_copied(token: str):
+async def key_copied(request: Request, token: str):
     import time
-    rec = await db.access_keys.find_one({"token":token,"expires_at":{"$gt":int(time.time())}})
-    if not rec: raise HTTPException(410, "Key expired")
+    rec = await db.access_keys.find_one({"token": token, "expires_at": {"$gt": int(time.time())}})
+    if not rec:
+        raise HTTPException(410, "Key expired")
+    await db.access_keys.update_one({"_id": rec["_id"]}, {"$set": {"verified": True}})
     response = RedirectResponse(rec["target"], status_code=303)
-    response.set_cookie("site_access", token, max_age=max(1,rec["expires_at"]-int(time.time())), httponly=True, samesite="lax", secure=True)
+    response.set_cookie(
+        "site_access",
+        token,
+        max_age=max(1, rec["expires_at"] - int(time.time())),
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+    )
     return response
 
 @app.get("/health")
@@ -524,7 +532,8 @@ _TRACKS_CACHE_TTL = 600.0
 
 
 async def _get_file_cached(short_code: str):
-    now = time.monotonic()
+    import time as _t
+    now = _t.monotonic()
     hit = _FILE_META_CACHE.get(short_code)
     if hit and (now - hit[1]) < 120.0:
         return hit[0]
@@ -541,6 +550,7 @@ async def _get_file_cached(short_code: str):
 @app.api_route("/dl/{short_code}/{extra_name:path}", methods=["GET", "HEAD"])
 @app.api_route("/stream/{short_code}", methods=["GET", "HEAD"])
 @app.api_route("/stream/{short_code}/{extra_name:path}", methods=["GET", "HEAD"])
+
 async def stream_file(request: Request, short_code: str, extra_name: str = ""):
     """
     Public download (/dl/) and stream (/stream/) endpoint for any user in Chrome, 1DM, ADM, IDM, or players.
@@ -562,6 +572,52 @@ async def stream_file(request: Request, short_code: str, extra_name: str = ""):
     file_data = await _get_file_cached(short_code)
     if not file_data:
         raise HTTPException(status_code=404, detail="File not found")
+    ext_url = file_data.get("external_url")
+    if ext_url:
+        import httpx as _httpx
+        from starlette.responses import StreamingResponse
+        from starlette.background import BackgroundTask
+        req_headers = {}
+        if request.headers.get("range"):
+            req_headers["Range"] = request.headers["range"]
+        _client = _httpx.AsyncClient(follow_redirects=True, timeout=30.0)
+        try:
+            _req = _client.build_request(request.method, ext_url, headers=req_headers)
+            _resp = await _client.send(_req, stream=True)
+            if _resp.status_code >= 400:
+                await _resp.aclose()
+                await _client.aclose()
+                raise HTTPException(status_code=410, detail="Download link is dead")
+            resp_headers = {}
+            for _h in ("content-type", "content-length", "content-range", "accept-ranges", "content-disposition"):
+                if _resp.headers.get(_h):
+                    resp_headers[_h] = _resp.headers[_h]
+            if "accept-ranges" not in resp_headers:
+                resp_headers["accept-ranges"] = "bytes"
+            async def _cleanup():
+                await _resp.aclose()
+                await _client.aclose()
+            if request.method == "HEAD":
+                await _resp.aclose()
+                await _client.aclose()
+                from starlette.responses import Response
+                return Response(
+                    status_code=_resp.status_code,
+                    headers=resp_headers,
+                    media_type=resp_headers.get("content-type") or file_data.get("mime_type") or "video/mp4",
+                )
+            return StreamingResponse(
+                _resp.aiter_bytes(chunk_size=1048576),
+                status_code=_resp.status_code,
+                headers=resp_headers,
+                media_type=resp_headers.get("content-type") or file_data.get("mime_type") or "video/mp4",
+                background=BackgroundTask(_cleanup),
+            )
+        except HTTPException:
+            raise
+        except Exception as _exc:
+            await _client.aclose()
+            raise HTTPException(status_code=410, detail="Download link is dead or unreachable") from _exc
 
     # Views are counted only when playback starts via /api/views/{short_code}.
     # Stream, HEAD and byte-range requests are intentionally not counted.
@@ -670,7 +726,7 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
     """Browser-friendly fragmented MP4; AAC by default for universal audio."""
     if (await get_settings()).get("streaming_enabled") is False:
         raise HTTPException(status_code=403, detail="Streaming is currently disabled")
-    file_data = await files_col.find_one({"short_code": short_code})
+    file_data = await _get_file_cached(short_code)
     if not file_data:
         raise HTTPException(status_code=404, detail="File not found")
     if audio < 0 or audio > 32:
@@ -682,19 +738,20 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
     if not clients and session_manager.bot_client is None:
         raise HTTPException(status_code=503, detail="Telegram sessions are unavailable")
     try:
-        return await get_remux_response(
-            clients=clients,
-            chat_id=file_data["chat_id"],
-            message_id=file_data["message_id"],
-            file_size=int(file_data.get("file_size") or 0),
-            filename=file_data.get("filename") or "media.mp4",
-            audio_track=audio,
-            force_aac=bool(aac),
-            file_id=file_data.get("file_id"),
-            storage_chat_id=file_data.get("storage_chat_id"),
-            storage_message_id=file_data.get("storage_message_id"),
-            bot_client=session_manager.bot_client,
-        )
+        async with _REMUX_SEM:
+            return await get_remux_response(
+                clients=clients,
+                chat_id=file_data["chat_id"],
+                message_id=file_data["message_id"],
+                file_size=int(file_data.get("file_size") or 0),
+                filename=file_data.get("filename") or "media.mp4",
+                audio_track=audio,
+                force_aac=bool(aac),
+                file_id=file_data.get("file_id"),
+                storage_chat_id=file_data.get("storage_chat_id"),
+                storage_message_id=file_data.get("storage_message_id"),
+                bot_client=session_manager.bot_client,
+            )
     except HTTPException:
         raise
     except Exception as e:
