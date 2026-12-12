@@ -1491,9 +1491,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
       })
       .catch(() => {});
   } catch (_) {}
-}
-window.__refreshExternalPlayers = initExternalPlayers;
-initExternalPlayers();
+})();
 </script>
 </body>
 </html>`;
