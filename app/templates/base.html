@@ -1202,7 +1202,7 @@ body.is-watch-view .side-browse { display: none; }
     } catch (_) {}
   };
   if ('serviceWorker' in navigator && !(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)) {
-    window.addEventListener('load', function(){ navigator.serviceWorker.register('/sw.js').catch(function(){}); });
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function(){});
   }
   </script>
 </body>
