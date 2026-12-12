@@ -243,6 +243,14 @@ async def _cloudflare_monitor_loop() -> None:
         try:
             url = await _start_cloudflared_quick_tunnel(port)
             if url:
+                try:
+                    from app.database.connection import settings_col as _sc
+                    _adm = await _sc.find_one({"key": "admin_base_url"})
+                    _adm_val = str((_adm or {}).get("value") or "").lower()
+                    if _adm_val and "ngrok" in _adm_val:
+                        await _sc.delete_one({"key": "admin_base_url"})
+                except Exception:
+                    pass
                 await apply_auto_cloudflare_url(url, source="cloudflare-startup")
             else:
                 await asyncio.sleep(15)

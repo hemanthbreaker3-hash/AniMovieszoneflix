@@ -282,7 +282,7 @@ PY
 )"
 PORT_VALUE="${PORT_VALUE:-8000}"
 DNS_MODE="${DNS_MODE:-auto}"
-PROVIDER="${PROVIDER:-cloudflare}"
+PROVIDER="${TUNNEL_PROVIDER:-${PROVIDER:-cloudflare}}"
 
 info "Waiting up to 180 seconds for http://127.0.0.1:${PORT_VALUE}/health ..."
 for _ in $(seq 1 90); do
