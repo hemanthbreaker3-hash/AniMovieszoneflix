@@ -93,29 +93,37 @@ async def lifespan(app: FastAPI):
         register_handlers(session_manager.bot_client)
         await session_manager.start()
         from app.bot.main import setup_bot_commands, start_filestore_client, stop_filestore_client, start_miniapp_client, stop_miniapp_client, refresh_runtime_admin_cache
-        await setup_bot_commands(session_manager.bot_client)
         try:
-            await refresh_runtime_admin_cache()
+            await _asyncio.wait_for(setup_bot_commands(session_manager.bot_client), timeout=12.0)
+        except Exception as e:
+            logger.warning("setup_bot_commands skipped/timed out: %s", e)
+        try:
+            await _asyncio.wait_for(refresh_runtime_admin_cache(), timeout=8.0)
         except Exception as e:
             logger.warning("Admin cache refresh failed: %s", e)
-        # Restore FileStore secondary bot if a token was previously saved
-        try:
-            runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
-            fs_token = (runtime.get("filestore_bot_token") or "").strip()
-            fs_user = (runtime.get("filestore_bot_username") or "").strip().lstrip("@")
-            if fs_token:
-                info = await start_filestore_client(fs_token, username=fs_user or None)
-                logger.info("FileStore restore: %s", info)
-        except Exception as e:
-            logger.warning("Could not restore FileStore secondary bot: %s", e)
-        try:
-            ma_token = (runtime.get("miniapp_bot_token") or "").strip()
-            ma_user = (runtime.get("miniapp_bot_username") or "").strip().lstrip("@")
-            if ma_token:
-                ma_info = await start_miniapp_client(ma_token, username=ma_user or None)
-                logger.info("Mini App bot restore: %s", ma_info)
-        except Exception as e:
-            logger.warning("Could not restore Mini App bot: %s", e)
+        # Restore FileStore & Mini App secondary bots in background so FloodWait/network never blocks /health
+        async def _restore_secondary_bots_bg():
+            try:
+                runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
+            except Exception:
+                runtime = {}
+            try:
+                fs_token = (runtime.get("filestore_bot_token") or "").strip()
+                fs_user = (runtime.get("filestore_bot_username") or "").strip().lstrip("@")
+                if fs_token:
+                    info = await _asyncio.wait_for(start_filestore_client(fs_token, username=fs_user or None), timeout=30.0)
+                    logger.info("FileStore restore: %s", info)
+            except Exception as e:
+                logger.warning("Could not restore FileStore secondary bot: %s", e)
+            try:
+                ma_token = (runtime.get("miniapp_bot_token") or "").strip()
+                ma_user = (runtime.get("miniapp_bot_username") or "").strip().lstrip("@")
+                if ma_token:
+                    ma_info = await _asyncio.wait_for(start_miniapp_client(ma_token, username=ma_user or None), timeout=30.0)
+                    logger.info("Mini App bot restore: %s", ma_info)
+            except Exception as e:
+                logger.warning("Could not restore Mini App bot: %s", e)
+        _asyncio.create_task(_restore_secondary_bots_bg())
         # Background retry if FileStore or Mini App bot hit transient FloodWait/network error on startup
         async def _retry_secondary_bots():
             for _attempt in range(3):
