@@ -1,5 +1,6 @@
 """Site-wide shortener verification keys (valid for all /title/* pages until expiry)."""
 import secrets, time, urllib.parse, html, re, os
+from urllib.parse import quote
 import httpx
 from fastapi import Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
