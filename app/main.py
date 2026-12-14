@@ -258,6 +258,11 @@ async def start_key_flow(request: Request, target: str = "/"):
         "target": target,
         "scope": "site",
         "verified": False,
+        "from_miniapp": (
+            request.query_params.get("miniapp") == "1"
+            or "telegram" in (request.headers.get("user-agent") or "").lower()
+            or "telegram" in (request.headers.get("x-requested-with") or "").lower()
+        ),
         "created_at": now,
         "expires_at": now + expiry,
     })

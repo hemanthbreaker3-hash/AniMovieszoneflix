@@ -1429,6 +1429,11 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
         }
       }
 
+      try {
+        var urlSa = new URLSearchParams(location.search).get('sa');
+        if (urlSa) saveVerifiedToken(urlSa, 0);
+      } catch (_) {}
+
       function launchExternalShortlinkInChrome(shortUrl, token, targetPath) {
         function openChromeNow() {
           try {
@@ -1519,7 +1524,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
               const u = new URL(href, location.origin);
               const targetPath = u.pathname + u.search;
               const savedTok = getSavedVerifiedToken();
-              const resUrl = '/api/shortener/resolve?target=' + encodeURIComponent(targetPath) + (savedTok ? '&sa=' + encodeURIComponent(savedTok) : '');
+              const resUrl = '/api/shortener/resolve?miniapp=1&target=' + encodeURIComponent(targetPath) + (savedTok ? '&sa=' + encodeURIComponent(savedTok) : '');
               const r = await fetch(resUrl, {
                 cache: 'no-store',
                 credentials: 'include',
@@ -5479,6 +5484,7 @@ export default async function handler(req, res) {
         target,
         scope: 'site',
         verified: false,
+        from_miniapp: searchParams.get('miniapp') === '1' || String(req.headers['user-agent'] || '').toLowerCase().includes('telegram') || String(req.headers['x-requested-with'] || '').toLowerCase().includes('telegram'),
         created_at: now,
         expires_at: now + expiry,
       });
@@ -5572,11 +5578,42 @@ export default async function handler(req, res) {
       const found = await findValidAccessKey(token, nowTs);
       const rec = found && found.rec;
       if (!rec) { sendHtml(res, 410, '<h1>Verification expired</h1><p>Return to the page and verify again.</p>'); return; }
-      await (found.targetDb || db).collection('access_keys').updateOne({ _id: rec._id }, { $set: { verified: true } });
+      const targetDb = found.targetDb || db;
+      await targetDb.collection('access_keys').updateOne({ _id: rec._id }, { $set: { verified: true } });
       const target = isProtectedTitlePath(rec.target) ? rec.target : '/';
-      res.statusCode = 303;
+      const maBot = String(state.miniapp_bot_username || '').trim().replace(/^@+/, '');
+      const shouldRedirectMiniApp = Boolean(maBot && (state.miniapp_force || rec.from_miniapp));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Set-Cookie', buildSiteAccessCookie(req, token, rec.expires_at - nowTs));
+      if (shouldRedirectMiniApp) {
+        const sep = target.includes('?') ? '&' : '?';
+        const targetWithSa = target + sep + 'sa=' + encodeURIComponent(token);
+        let payload = 'web';
+        const b64 = Buffer.from(targetWithSa, 'utf8').toString('base64url');
+        if (b64.length <= 60) {
+          payload = 'p_' + b64;
+        } else {
+          const code = crypto.randomBytes(4).toString('hex');
+          try {
+            await db.collection('miniapp_handoffs').insertOne({
+              _id: code,
+              path: targetWithSa.slice(0, 512),
+              created_at: new Date(),
+            });
+            payload = 'h_' + code;
+          } catch (_) {}
+        }
+        const botUrl = `https://t.me/${encodeURIComponent(maBot)}?start=${encodeURIComponent(payload)}`;
+        const tgUrl = `tg://resolve?domain=${encodeURIComponent(maBot)}&start=${encodeURIComponent(payload)}`;
+        sendHtml(
+          res,
+          200,
+          `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verified · Opening Mini App</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07090e;color:#f5f6fa;font-family:system-ui,-apple-system,sans-serif;padding:20px;text-align:center}.card{max-width:400px;width:100%;padding:28px 22px;border-radius:18px;background:#121722;border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 50px rgba(0,0,0,.55)}h1{margin:0 0 8px;font-size:1.3rem}p{margin:0 0 18px;color:#9aa3b5;font-size:.92rem;line-height:1.5}.btn{display:block;width:100%;padding:13px 16px;border-radius:12px;background:linear-gradient(135deg,#8b5cf6,#22d3ee);color:#fff;font-weight:700;text-decoration:none;font-size:.96rem}</style></head><body><main class="card"><h1>✅ Verification Complete</h1><p>Redirecting you back to the Telegram Mini App…</p><a class="btn" href="${escapeHtml(botUrl)}">🚀 Open in Mini App</a></main><script>(function(){var tg=${JSON.stringify(tgUrl)};var web=${JSON.stringify(botUrl)};try{window.location.replace(tg);}catch(_){}setTimeout(function(){window.location.replace(web);},250);})();</script></body></html>`,
+          'no-store'
+        );
+        return;
+      }
+      res.statusCode = 303;
       res.setHeader('Location', target);
       res.end();
       return;
@@ -5637,6 +5674,7 @@ export default async function handler(req, res) {
             target,
             scope: 'site',
             verified: false,
+            from_miniapp: searchParams.get('miniapp') === '1' || (search || '').toLowerCase().includes('tgwebapp') || String(req.headers['user-agent'] || '').toLowerCase().includes('telegram') || String(req.headers['x-requested-with'] || '').toLowerCase().includes('telegram'),
             created_at: now,
             expires_at: now + expiry,
           });

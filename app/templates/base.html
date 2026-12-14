@@ -1088,6 +1088,11 @@ body.is-watch-view .side-browse { display: none; }
         }
       }
 
+      try {
+        var urlSa = new URLSearchParams(location.search).get('sa');
+        if (urlSa) saveVerifiedToken(urlSa, 0);
+      } catch (_) {}
+
       function launchExternalShortlinkInChrome(shortUrl, token, targetPath) {
         function openChromeNow() {
           try {
@@ -1178,7 +1183,7 @@ body.is-watch-view .side-browse { display: none; }
               const u = new URL(href, location.origin);
               const targetPath = u.pathname + u.search;
               const savedTok = getSavedVerifiedToken();
-              const resUrl = '/api/shortener/resolve?target=' + encodeURIComponent(targetPath) + (savedTok ? '&sa=' + encodeURIComponent(savedTok) : '');
+              const resUrl = '/api/shortener/resolve?miniapp=1&target=' + encodeURIComponent(targetPath) + (savedTok ? '&sa=' + encodeURIComponent(savedTok) : '');
               const r = await fetch(resUrl, {
                 cache: 'no-store',
                 credentials: 'include',
