@@ -2,8 +2,7 @@ from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.responses import HTMLResponse
+from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse, Response
 from app.database.connection import (
     settings,
     files_col,
@@ -35,6 +34,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 import asyncio
 import time
+import secrets
 import logging
 import os
 import sys
@@ -334,6 +334,62 @@ async def pwa_icon_192():
 @app.get("/pwa-icon-512.png")
 async def pwa_icon_512():
     return Response(content=_PWA_ICON_512_BYTES, media_type="image/png", headers={"Cache-Control": "public, max-age=604800", "Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/api/shortener/resolve")
+async def shortener_resolve(request: Request, target: str = "/"):
+    from app.shorteners import config as _scfg, is_protected_target as _is_prot, create_shortlink as _cshort, _request_origin as _rorig
+    import random as _rand
+    if not _is_prot(target, request.url.hostname):
+        return {"authorized": True, "url": target}
+    cfg = await _scfg()
+    providers = [x for x in (cfg.get("shorteners") or []) if isinstance(x, dict) and x.get("url") and x.get("api_key")]
+    if not cfg.get("enabled") or not providers:
+        return {"authorized": True, "url": target}
+    now = int(time.time())
+    tok = request.cookies.get("site_access", "")
+    if tok:
+        rec = await db.access_keys.find_one({"token": tok, "expires_at": {"$gt": now}})
+        if rec and rec.get("verified", True):
+            return {"authorized": True, "url": target}
+    provider = _rand.choice(providers)
+    new_token = secrets.token_urlsafe(24)
+    new_key = secrets.token_urlsafe(9)
+    expiry = max(1, int(cfg.get("expiry_seconds", 300)))
+    landing = f"{_rorig(request)}/get-key/{new_token}"
+    await db.access_keys.insert_one({
+        "token": new_token,
+        "key": new_key,
+        "target": target,
+        "scope": "site",
+        "verified": False,
+        "created_at": now,
+        "expires_at": now + expiry,
+    })
+    short_url = await _cshort(provider["url"], provider["api_key"], landing)
+    return {"authorized": False, "token": new_token, "short_url": short_url, "landing": landing}
+
+
+@app.get("/api/shortener/status")
+async def shortener_status(token: str = ""):
+    tok = (token or "").strip()
+    now_ts = int(time.time())
+    if not tok:
+        return {"verified": False}
+    rec = await db.access_keys.find_one({"token": tok, "expires_at": {"$gt": now_ts}})
+    if rec and rec.get("verified", True):
+        from fastapi.responses import JSONResponse
+        resp = JSONResponse({"verified": True, "target": rec.get("target") or "/"})
+        resp.set_cookie(
+            "site_access",
+            tok,
+            max_age=max(1, int(rec["expires_at"]) - now_ts),
+            path="/",
+            httponly=True,
+            samesite="lax",
+        )
+        return resp
+    return {"verified": False}
 
 
 @app.get("/health")

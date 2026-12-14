@@ -1397,6 +1397,77 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
         }
       }
       document.documentElement.classList.add('in-miniapp');
+
+      function launchExternalShortlinkInChrome(shortUrl, token, targetPath) {
+        function openChromeNow() {
+          try {
+            if (tg && typeof tg.openLink === 'function') {
+              tg.openLink(shortUrl, { try_instant_view: false });
+              return true;
+            }
+          } catch (_) {}
+          try {
+            if (/Android/i.test(navigator.userAgent || '')) {
+              var noScheme = shortUrl.replace(/^https?:\/\//i, '');
+              var scheme = /^http:/i.test(shortUrl) ? 'http' : 'https';
+              location.href = 'intent://' + noScheme + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(shortUrl) + ';end';
+              return true;
+            }
+          } catch (_) {}
+          window.open(shortUrl, '_blank', 'noopener');
+          return false;
+        }
+        openChromeNow();
+
+        var ov = document.getElementById('miniappShortlinkOverlay');
+        if (ov) ov.remove();
+        ov = document.createElement('div');
+        ov.id = 'miniappShortlinkOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(7,9,14,.92);backdrop-filter:blur(10px);display:grid;place-items:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;color:#f5f6fa;text-align:center';
+        ov.innerHTML =
+          '<div style="max-width:400px;width:100%;padding:26px 20px;border-radius:18px;background:#121722;border:1px solid rgba(255,255,255,.14);box-shadow:0 20px 50px rgba(0,0,0,.6)">' +
+          '<div style="font-size:1.15rem;font-weight:800;margin-bottom:8px">🔐 Verify in Chrome</div>' +
+          '<div style="font-size:.9rem;color:#9aa3b5;line-height:1.5;margin-bottom:16px">Shortlink opened in Chrome. Complete verification there, then return here to unlock automatically.</div>' +
+          '<button id="maOpenChromeBtn" type="button" style="width:100%;padding:12px 16px;border:0;border-radius:12px;background:linear-gradient(135deg,#8b5cf6,#22d3ee);color:#fff;font-weight:700;font-size:.95rem;cursor:pointer;margin-bottom:10px">🌐 Open in Chrome</button>' +
+          '<button id="maCheckVerifyBtn" type="button" style="width:100%;padding:11px 16px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:rgba(255,255,255,.07);color:#f5f6fa;font-weight:700;font-size:.92rem;cursor:pointer;margin-bottom:8px">✅ I\'ve Verified — Continue</button>' +
+          '<button id="maCancelVerifyBtn" type="button" style="width:100%;padding:9px 14px;border:0;border-radius:10px;background:transparent;color:#9aa3b5;font-size:.86rem;cursor:pointer">Cancel</button>' +
+          '<div id="maVerifyMsg" style="margin-top:8px;font-size:.82rem;color:#22d3ee;min-height:18px">Waiting for Chrome verification…</div>' +
+          '</div>';
+        document.body.appendChild(ov);
+
+        var msgEl = document.getElementById('maVerifyMsg');
+        var stopped = false;
+        var timer = null;
+        function cleanup() {
+          stopped = true;
+          if (timer) clearInterval(timer);
+          document.removeEventListener('visibilitychange', onVis);
+          window.removeEventListener('focus', onFocus);
+          ov.remove();
+        }
+        async function poll(manual) {
+          if (stopped || !token) return;
+          try {
+            var r = await fetch('/api/shortener/status?token=' + encodeURIComponent(token), { cache: 'no-store' });
+            var d = r.ok ? await r.json() : null;
+            if (d && d.verified) {
+              cleanup();
+              location.href = d.target || targetPath || '/';
+              return;
+            }
+            if (manual && msgEl) msgEl.textContent = '⏳ Not verified yet — finish the shortlink in Chrome first.';
+          } catch (_) {}
+        }
+        function onVis() { if (!document.hidden) poll(false); }
+        function onFocus() { poll(false); }
+        document.getElementById('maOpenChromeBtn').onclick = openChromeNow;
+        document.getElementById('maCheckVerifyBtn').onclick = function(){ poll(true); };
+        document.getElementById('maCancelVerifyBtn').onclick = cleanup;
+        document.addEventListener('visibilitychange', onVis);
+        window.addEventListener('focus', onFocus);
+        timer = setInterval(function(){ if (!document.hidden) poll(false); }, 2500);
+      }
+
       document.addEventListener('click', (e) => {
         const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!a) return;
@@ -1407,7 +1478,28 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
           tg.openTelegramLink(href);
           return;
         }
-        const isDl = a.hasAttribute('download') || /\/dl\//i.test(href) || (a.classList && a.classList.contains('cf-media-btn') && !a.classList.contains('watch-btn'));
+        const isTitleOrWatch = /^\/(?:title\/|watch(?:\/|\?|$))/i.test(href) || (href.startsWith(location.origin) && /^\/(?:title\/|watch(?:\/|\?|$))/i.test(new URL(href, location.origin).pathname));
+        if (isTitleOrWatch) {
+          e.preventDefault();
+          (async () => {
+            try {
+              const u = new URL(href, location.origin);
+              const targetPath = u.pathname + u.search;
+              const r = await fetch('/api/shortener/resolve?target=' + encodeURIComponent(targetPath), { cache: 'no-store' });
+              const d = r.ok ? await r.json() : null;
+              if (d && !d.authorized && d.short_url) {
+                launchExternalShortlinkInChrome(d.short_url, d.token || '', targetPath);
+                return;
+              }
+            } catch (_) {}
+            location.href = href;
+          })();
+          return;
+        }
+
+        const isExternal = /^https?:\/\//i.test(href) && !href.startsWith(location.origin) && !/\/stream\/|\/watch\//i.test(href);
+        const isShortGate = /\/get-key-start/i.test(href);
+        const isDl = isExternal || isShortGate || a.hasAttribute('download') || /\/dl\//i.test(href) || (a.classList && a.classList.contains('cf-media-btn') && !a.classList.contains('watch-btn'));
         if (isDl && typeof tg.openLink === 'function') {
           e.preventDefault();
           try {
@@ -3566,7 +3658,8 @@ function watchHrefFor(gi, bi) {
   if (TITLE_SLUG) p.set('title', TITLE_SLUG);
   p.set('g', String(gi));
   p.set('b', String(bi));
-  return '/watch/' + code + '?' + p.toString();
+  const navCode = (!TITLE_SLUG && g.mix_code) ? g.mix_code : code;
+  return '/watch/' + navCode + '?' + p.toString();
 }
 function goToGroupButton(gi, bi) {
   const g = WATCH_GROUPS[gi];
@@ -4991,6 +5084,127 @@ const _PWA_OFFLINE_HTML = "<!doctype html><html lang=\"en\"><head><meta charset=
 const _PWA_MANIFEST_JSON = "{\n  \"id\": \"/\",\n  \"name\": \"AniMovieszoneflix\",\n  \"short_name\": \"AniMovies\",\n  \"description\": \"AniMovieszoneflix \\u2014 discover & stream anime, movies, and series.\",\n  \"start_url\": \"/\",\n  \"scope\": \"/\",\n  \"display\": \"standalone\",\n  \"display_override\": [\n    \"window-controls-overlay\",\n    \"standalone\"\n  ],\n  \"orientation\": \"any\",\n  \"dir\": \"ltr\",\n  \"lang\": \"en\",\n  \"background_color\": \"#07090e\",\n  \"theme_color\": \"#07090e\",\n  \"categories\": [\n    \"entertainment\",\n    \"video\"\n  ],\n  \"prefer_related_applications\": false,\n  \"related_applications\": [],\n  \"launch_handler\": {\n    \"client_mode\": \"focus-existing\"\n  },\n  \"edge_side_panel\": {\n    \"preferred_width\": 480\n  },\n  \"share_target\": {\n    \"action\": \"/search\",\n    \"method\": \"GET\",\n    \"params\": {\n      \"title\": \"q\",\n      \"text\": \"q\"\n    }\n  },\n  \"protocol_handlers\": [\n    {\n      \"protocol\": \"web+stream\",\n      \"url\": \"/search?q=%s\"\n    }\n  ],\n  \"icons\": [\n    {\n      \"src\": \"/pwa-icon-192.png\",\n      \"sizes\": \"192x192\",\n      \"type\": \"image/png\",\n      \"purpose\": \"any\"\n    },\n    {\n      \"src\": \"/pwa-icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\",\n      \"purpose\": \"any\"\n    },\n    {\n      \"src\": \"/pwa-icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\",\n      \"purpose\": \"maskable\"\n    }\n  ],\n  \"screenshots\": [\n    {\n      \"src\": \"/pwa-screenshot-wide.png\",\n      \"sizes\": \"1280x720\",\n      \"type\": \"image/png\",\n      \"form_factor\": \"wide\",\n      \"label\": \"AniMovieszoneflix Home\"\n    },\n    {\n      \"src\": \"/pwa-screenshot-narrow.png\",\n      \"sizes\": \"540x720\",\n      \"type\": \"image/png\",\n      \"form_factor\": \"narrow\",\n      \"label\": \"AniMovieszoneflix Mobile\"\n    }\n  ],\n  \"shortcuts\": [\n    {\n      \"name\": \"Search Catalog\",\n      \"short_name\": \"Search\",\n      \"description\": \"Search movies, anime, and series\",\n      \"url\": \"/search\",\n      \"icons\": [\n        {\n          \"src\": \"/pwa-icon-192.png\",\n          \"sizes\": \"192x192\",\n          \"type\": \"image/png\"\n        }\n      ]\n    }\n  ]\n}";
 const _PWA_SW_JS = "const CACHE_NAME = 'stream-pwa-v2';\nconst PRECACHE_URLS = ['/offline.html', '/pwa-icon-192.png'];\n\nself.addEventListener('install', (event) => {\n  event.waitUntil(\n    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {}).then(() => self.skipWaiting())\n  );\n});\n\nself.addEventListener('activate', (event) => {\n  event.waitUntil(\n    caches.keys()\n      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))\n      .then(() => self.clients.claim())\n  );\n});\n\nself.addEventListener('fetch', (event) => {\n  const req = event.request;\n  if (req.method !== 'GET') return;\n  let url;\n  try { url = new URL(req.url); } catch (_) { return; }\n  if (url.origin !== self.location.origin) return;\n  const p = url.pathname;\n  if (p.startsWith('/api/') || p.startsWith('/stream/') || p.startsWith('/dl/') || p.startsWith('/remux/') || p.startsWith('/probe/')) {\n    return;\n  }\n  if (req.mode === 'navigate') {\n    event.respondWith(\n      fetch(req).catch(() => caches.match('/offline.html'))\n    );\n    return;\n  }\n  if (p === '/pwa-icon-192.png' || p === '/pwa-icon-512.png' || p === '/manifest.json') {\n    event.respondWith(\n      caches.match(req).then((cached) => cached || fetch(req).then((resp) => {\n        if (resp && resp.ok) {\n          const clone = resp.clone();\n          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});\n        }\n        return resp;\n      }))\n    );\n  }\n});\n";
 
+function renderShortlinkGateHtml(shortUrl, token, target) {
+  const safeShort = JSON.stringify(String(shortUrl || ''));
+  const safeToken = JSON.stringify(String(token || ''));
+  const safeTarget = JSON.stringify(String(target || '/'));
+  const safeHref = escapeHtml(String(shortUrl || '#'));
+  const safeBack = escapeHtml(String(target || '/'));
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Opening Verification…</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>
+    (function(){
+      var shortUrl = ${safeShort};
+      var tg = window.Telegram && window.Telegram.WebApp;
+      var inMiniApp = !!(tg && ((tg.initData && String(tg.initData).length > 0) || (tg.platform && tg.platform !== 'unknown')));
+      if (!inMiniApp) {
+        window.location.replace(shortUrl);
+      }
+    })();
+  </script>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07090e;color:#f5f6fa;font-family:system-ui,-apple-system,sans-serif;padding:20px;text-align:center}
+    .card{max-width:420px;width:100%;padding:28px 22px;border-radius:18px;background:#121722;border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+    h1{font-size:1.2rem;margin:0 0 10px}
+    p{color:#9aa3b5;font-size:.94rem;line-height:1.5;margin:0 0 18px}
+    .btn{display:block;width:100%;box-sizing:border-box;padding:13px 16px;border:0;border-radius:12px;font-weight:700;font-size:.96rem;cursor:pointer;text-decoration:none;margin-bottom:10px}
+    .btn-primary{background:linear-gradient(135deg,#8b5cf6,#22d3ee);color:#fff}
+    .btn-secondary{background:rgba(255,255,255,.08);color:#f5f6fa;border:1px solid rgba(255,255,255,.14)}
+    .status{font-size:.84rem;color:#22d3ee;margin-top:8px;min-height:20px}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>🔐 Verify in Chrome</h1>
+    <p>Opening the verification link in Chrome. Complete the step there, then return here to unlock automatically.</p>
+    <a id="openChromeBtn" class="btn btn-primary" href="${safeHref}" target="_blank" rel="noopener">🌐 Open in Chrome</a>
+    <button id="checkVerifyBtn" class="btn btn-secondary" type="button">✅ I've Verified — Continue</button>
+    <a class="btn btn-secondary" href="${safeBack}">← Back</a>
+    <div id="verifyStatus" class="status">Launching external browser…</div>
+  </main>
+  <script>
+    (function(){
+      var shortUrl = ${safeShort};
+      var token = ${safeToken};
+      var target = ${safeTarget};
+      var tg = window.Telegram && window.Telegram.WebApp;
+      var statusEl = document.getElementById('verifyStatus');
+      var openBtn = document.getElementById('openChromeBtn');
+      var checkBtn = document.getElementById('checkVerifyBtn');
+
+      function launchChrome() {
+        try {
+          if (tg && typeof tg.openLink === 'function') {
+            tg.openLink(shortUrl, { try_instant_view: false });
+            if (statusEl) statusEl.textContent = 'Opened in Chrome. Complete verification and return here.';
+            return;
+          }
+        } catch (_) {}
+        try {
+          if (/Android/i.test(navigator.userAgent || '')) {
+            var noScheme = shortUrl.replace(/^https?:\\/\\//i, '');
+            var scheme = /^http:/i.test(shortUrl) ? 'http' : 'https';
+            var intentUrl = 'intent://' + noScheme + '#Intent;scheme=' + scheme + ';package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(shortUrl) + ';end';
+            window.location.href = intentUrl;
+            return;
+          }
+        } catch (_) {}
+        window.open(shortUrl, '_blank', 'noopener');
+      }
+
+      if (openBtn) {
+        openBtn.addEventListener('click', function(e){
+          e.preventDefault();
+          launchChrome();
+        });
+      }
+
+      var checking = false;
+      async function checkStatus(manual) {
+        if (checking || !token) return;
+        checking = true;
+        try {
+          var r = await fetch('/api/shortener/status?token=' + encodeURIComponent(token), { cache: 'no-store' });
+          var d = r.ok ? await r.json() : null;
+          if (d && d.verified) {
+            if (statusEl) statusEl.textContent = '✅ Verified! Unlocking…';
+            window.location.replace(d.target || target || '/');
+            return;
+          }
+          if (manual && statusEl) {
+            statusEl.textContent = '⏳ Not verified yet — finish the link in Chrome first.';
+          }
+        } catch (_) {
+          if (manual && statusEl) statusEl.textContent = 'Could not check status, try again.';
+        } finally {
+          checking = false;
+        }
+      }
+
+      if (checkBtn) {
+        checkBtn.addEventListener('click', function(){ checkStatus(true); });
+      }
+
+      try {
+        if (tg && typeof tg.ready === 'function') tg.ready();
+        if (tg && typeof tg.expand === 'function') tg.expand();
+      } catch (_) {}
+
+      setTimeout(launchChrome, 120);
+      setInterval(function(){ if (!document.hidden) checkStatus(false); }, 2500);
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) checkStatus(false); });
+      window.addEventListener('focus', function(){ checkStatus(false); });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method === 'OPTIONS') {
@@ -5141,6 +5355,83 @@ export default async function handler(req, res) {
     // Shortener/access-key workflow is hosted on Vercel so it protects the actual title pages.
     // Get Key must always run on the Vercel website host and redirect the browser
     // straight to the provider's generated shortlink (original short URL).
+    if (pathname === '/api/shortener/resolve' && req.method === 'GET') {
+      const target = searchParams.get('target') || '/';
+      if (!isProtectedTitlePath(target)) {
+        sendJson(res, 200, { authorized: true, url: target });
+        return;
+      }
+      const cfg = await loadShortenerConfig(db);
+      const providers = (cfg.shorteners || []).filter((x) => x && x.url && x.api_key);
+      if (!isShortenerEnabled(cfg) || !providers.length) {
+        sendJson(res, 200, { authorized: true, url: target });
+        return;
+      }
+      const token = parseCookies(req).site_access || '';
+      const now = Math.floor(Date.now() / 1000);
+      let authorized = false;
+      if (token) {
+        const rec = await db.collection('access_keys').findOne({ token, expires_at: { $gt: now } });
+        authorized = Boolean(rec && rec.verified !== false);
+      }
+      if (authorized) {
+        sendJson(res, 200, { authorized: true, url: target });
+        return;
+      }
+      const provider = providers[Math.floor(Math.random() * providers.length)];
+      const newToken = crypto.randomBytes(24).toString('base64url');
+      const newKey = crypto.randomBytes(9).toString('base64url');
+      const expiry = Math.max(1, Number(cfg.expiry_seconds) || 300);
+      const vercelFromEnv = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//i, '').split('/')[0].trim();
+      const stateVercel = String(state.vercel_url || '').replace(/^https?:\/\//i, '').split('/')[0].trim();
+      const publicHost = stateVercel || vercelFromEnv || currentHost;
+      const origin = `https://${publicHost}`.replace(/\/+$/, '');
+      const landing = `${origin}/get-key/${newToken}`;
+      await db.collection('access_keys').insertOne({
+        token: newToken,
+        key: newKey,
+        target,
+        scope: 'site',
+        verified: false,
+        created_at: now,
+        expires_at: now + expiry,
+      });
+      try {
+        const shortUrl = await createVercelShortUrl(provider, landing);
+        sendJson(res, 200, { authorized: false, token: newToken, short_url: shortUrl, landing });
+      } catch (error) {
+        sendJson(res, 502, { authorized: false, error: String(error.message || error).slice(0, 180) });
+      }
+      return;
+    }
+
+    if (pathname === '/api/shortener/status' && req.method === 'GET') {
+      const token = (searchParams.get('token') || '').trim();
+      const nowTs = Math.floor(Date.now() / 1000);
+      if (!token) {
+        sendJson(res, 200, { verified: false });
+        return;
+      }
+      let rec = await db.collection('access_keys').findOne({ token, expires_at: { $gt: nowTs } });
+      if (!rec || rec.verified === false) {
+        try {
+          const client = await getMongoClient();
+          for (const name of dbCandidateNames()) {
+            if (resolvedDbName && name === resolvedDbName) continue;
+            const altRec = await client.db(name).collection('access_keys').findOne({ token, expires_at: { $gt: nowTs } });
+            if (altRec && altRec.verified !== false) { rec = altRec; break; }
+          }
+        } catch {}
+      }
+      if (rec && rec.verified !== false) {
+        res.setHeader('Set-Cookie', `site_access=${encodeURIComponent(token)}; Max-Age=${Math.max(1, rec.expires_at - nowTs)}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+        sendJson(res, 200, { verified: true, target: isProtectedTitlePath(rec.target) ? rec.target : '/' });
+        return;
+      }
+      sendJson(res, 200, { verified: false });
+      return;
+    }
+
     if (pathname === '/get-key-start' && req.method === 'GET') {
       const target = searchParams.get('target') || '';
       if (!isProtectedTitlePath(target)) { sendJson(res, 400, { error: 'Shortener is available only for /title/* pages' }); return; }
@@ -5185,10 +5476,8 @@ export default async function handler(req, res) {
         if (!safe) {
           throw new Error(`Provider returned an invalid short URL: ${String(shortUrl).slice(0, 120)}`);
         }
-        res.statusCode = 302;
-        res.setHeader('Location', shortUrl);
         res.setHeader('Cache-Control', 'no-store');
-        res.end();
+        sendHtml(res, 200, renderShortlinkGateHtml(shortUrl, token, target));
       } catch (error) {
         const detail = String(error.message || error).slice(0, 220);
         sendHtml(res, 502, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shortener error</title></head><body style="background:#090d18;color:#fff;font:16px system-ui;display:grid;place-items:center;min-height:100vh"><main style="max-width:440px;padding:24px"><h1>Shortener API failed</h1><p>${escapeHtml(detail)}</p><p>Check /shorteners provider URL (must be the API endpoint) and API key.</p><p>Example API URL: <code style="color:#38bdf8">https://shortlinkgenerator.onrender.com/api</code></p><p>You can open the key page directly:</p><a href="${escapeHtml(landing)}" style="color:#38bdf8">Open key page</a><br><br><a href="${escapeHtml(target)}" style="color:#aab7ca">Back to title</a></main></body></html>`);
@@ -5275,10 +5564,16 @@ export default async function handler(req, res) {
           });
           try {
             const shortUrl = await createVercelShortUrl(provider, landing);
-            res.statusCode = 302;
-            res.setHeader('Location', shortUrl);
             res.setHeader('Cache-Control', 'no-store');
-            res.end();
+            const ua = String(req.headers['user-agent'] || '').toLowerCase();
+            const isMiniAppReq = searchParams.get('miniapp') === '1' || (search || '').toLowerCase().includes('tgwebapp') || ua.includes('telegram');
+            if (req.method !== 'HEAD' && isMiniAppReq) {
+              sendHtml(res, 200, renderShortlinkGateHtml(shortUrl, newToken, target));
+            } else {
+              res.statusCode = 302;
+              res.setHeader('Location', shortUrl);
+              res.end();
+            }
           } catch (error) {
             const detail = String(error.message || error).slice(0, 220);
             sendHtml(res, 502, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verification Error</title></head><body style="background:#090d18;color:#fff;font:16px system-ui;display:grid;place-items:center;min-height:100vh"><main style="max-width:440px;padding:24px"><h1>Shortener API failed</h1><p>${escapeHtml(detail)}</p><a href="${escapeHtml(target)}" style="color:#38bdf8">Try Again</a></main></body></html>`);
