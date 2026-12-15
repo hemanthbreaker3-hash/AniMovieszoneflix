@@ -795,9 +795,8 @@
 {% set _cur_group_name = (_wg[_gi].name if (_wg and _gi < (_wg|length)) else '') %}
 {% set _cur_btn_name = (_wg[_gi].buttons[_bi].name if (_wg and _gi < (_wg|length) and _wg[_gi].buttons and _bi < (_wg[_gi].buttons|length)) else 'Auto') %}
 
-<div class="watch-grid">
-  <div>
-    <div class="p4u-stage" id="playerWrapper">
+<div class="p4u-stage-outer">
+  <div class="p4u-stage" id="playerWrapper">
       {% if _bg %}<div class="p4u-backdrop" style="background-image:url('{{ _bg }}')"></div>{% endif %}
       <img id="p4uFramePreview" class="p4u-frame-preview" src="{{ _bg or '/static/images/poster.jpg' }}" alt="" aria-hidden="true">
 
@@ -850,7 +849,10 @@
       </div>
 
 </div>
+</div>
 
+<div class="watch-grid">
+  <div>
     {% if _wg and (_wg|length > 1 or (_wg[0].buttons is defined and _wg[0].buttons|length > 1)) %}
     <div class="p4u-below-bar">
       <div class="p4u-ep-nav-row">
@@ -2851,12 +2853,13 @@ function loadScript(src) {
         gestures: p.gestures !== false,
         doubleTap: p.doubleTap !== false,
         holdSpeed: p.holdSpeed !== false,
-        autoRotate: p.autoRotate !== false
+        autoRotate: p.autoRotate !== false,
+        playerSize: ['compact', 'standard', 'large', 'full'].includes(p.playerSize) ? p.playerSize : ''
       };
     } catch (_) {
       return {
         skipSec: 10, subSize: 'normal', subColor: 'white', subBg: 'dark',
-        bgPlay: true, autoResume: true, gestures: true, doubleTap: true, holdSpeed: true, autoRotate: true
+        bgPlay: true, autoResume: true, gestures: true, doubleTap: true, holdSpeed: true, autoRotate: true, playerSize: ''
       };
     }
   }
@@ -3157,6 +3160,11 @@ function loadScript(src) {
       this.style.setProperty('--cp-sub-bg', bMap[this._prefs.subBg] || 'rgba(8,10,16,.86)');
       if (this._rwBtn) this._rwBtn.innerHTML = svgSkip('rw', this._prefs.skipSec);
       if (this._fwBtn) this._fwBtn.innerHTML = svgSkip('fw', this._prefs.skipSec);
+      const stg = this.closest('#playerWrapper');
+      if (stg) {
+        if (this._prefs.playerSize) stg.setAttribute('data-cp-size', this._prefs.playerSize);
+        else stg.removeAttribute('data-cp-size');
+      }
     }
 
     _closePops(except) {
@@ -3869,6 +3877,27 @@ function loadScript(src) {
         b.onclick = (e) => { e.stopPropagation(); onClick(); this._renderSetPop(); };
         this._setPop.appendChild(b);
       };
+      const szRow = document.createElement('div');
+      szRow.className = 'cp-pop-row';
+      const szOpts = ['compact', 'standard', 'large', 'full'];
+      const curSz = this._prefs.playerSize || (window.innerWidth <= 960 ? 'standard' : 'full');
+      szRow.innerHTML = '<span style="font-size:11.5px;color:#e2e8f0;font-weight:700">Player Size: ' + curSz.toUpperCase() + '</span>' +
+        '<div style="display:flex;gap:4px"><button type="button" class="cp-mini-btn cp-sz-m">−</button><button type="button" class="cp-mini-btn cp-sz-p">+</button></div>';
+      szRow.querySelector('.cp-sz-m').onclick = (e) => {
+        e.stopPropagation();
+        const idx = Math.max(0, szOpts.indexOf(curSz) - 1);
+        this._prefs.playerSize = szOpts[idx];
+        this._applyPrefs(); savePrefs(this._prefs); this._renderSetPop();
+        this._showHud('Size: ' + szOpts[idx].toUpperCase());
+      };
+      szRow.querySelector('.cp-sz-p').onclick = (e) => {
+        e.stopPropagation();
+        const idx = Math.min(szOpts.length - 1, szOpts.indexOf(curSz) + 1);
+        this._prefs.playerSize = szOpts[idx];
+        this._applyPrefs(); savePrefs(this._prefs); this._renderSetPop();
+        this._showHud('Size: ' + szOpts[idx].toUpperCase());
+      };
+      this._setPop.appendChild(szRow);
       mkBtn('Volume Boost', Math.round(this.volume * 100) + '%', () => {
         const cur = Math.round(this.volume * 100);
         const next = cur < 150 ? 2 : (cur < 250 ? 3 : 1);
