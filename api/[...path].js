@@ -1186,6 +1186,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
 
   </style>
   ${headExtra}
+<script src="https://cdn.jsdelivr.net/npm/movi-player@0.4.1/dist/element.global.js" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="bg-portrait-wrap" aria-hidden="true">
@@ -5103,6 +5104,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         ':host{display:block;position:relative;width:100%;height:100%;background:#000;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;--cp-accent:#ff7a00;--cp-sub-size:1.05em;--cp-sub-color:#fff;--cp-sub-bg:rgba(8,10,16,.84);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}' +
         ':host(.cp-fs){touch-action:none}' +
         '.cp-video-wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000}' +
+        '.cp-video-wrap movi-player{width:100%;height:100%;display:block;background:#000}' +
+        '.cp-video-wrap movi-player::part(controls){display:none!important;opacity:0!important;pointer-events:none!important}' +
         'video{width:100%;height:100%;display:block;background:#000;object-fit:contain;transition:filter .08s linear,transform .22s cubic-bezier(.22,1,.36,1)}' +
         'video::cue{background:var(--cp-sub-bg);color:var(--cp-sub-color);font-size:var(--cp-sub-size);line-height:1.4;text-shadow:0 1px 4px rgba(0,0,0,.95);padding:2px 6px;border-radius:4px}' +
         '.cp-spin{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;z-index:4}' +
@@ -5165,7 +5168,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         '@media(max-width:540px){.cp-bar{padding:24px 10px max(8px,env(safe-area-inset-bottom)) 10px;gap:4px}.cp-row{flex-wrap:wrap;gap:4px}.cp-grp{width:100%;justify-content:space-between}.cp-btn{height:32px;min-width:32px;padding:0 5px}.cp-btn svg{width:17px;height:17px}.cp-time{font-size:11px;margin-left:auto}.cp-pop{position:fixed;left:10px;right:10px;bottom:86px;max-width:none;min-width:0}}' +
         '@media(max-height:460px){.cp-bar{padding:20px max(14px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));gap:4px}.cp-pop{max-height:62vh}}' +
         '</style>' +
-        '<div class="cp-video-wrap"><video part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high"></video></div>' +
+        '<div class="cp-video-wrap">' + (customElements.get('movi-player') ? '<movi-player part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high" nohotkeys theme="dark" themecolor="#ff7a00"></movi-player>' : '<video part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high"></video>') + '</div>' +
         '<div class="cp-spin" part="spinner"><div class="cp-spin-ring"></div></div>' +
         '<button type="button" class="cp-center-play" aria-label="Play">' + ICO.play + '</button>' +
         '<div class="cp-hud"></div>' +
@@ -5209,7 +5212,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           '</div>' +
         '</div>';
 
-      this._video = sr.querySelector('video');
+      this._video = sr.querySelector('movi-player, video');
+      this._isMovi = !!(this._video && this._video.tagName && this._video.tagName.toLowerCase() === 'movi-player');
       this._spin = sr.querySelector('.cp-spin');
       this._centerPlay = sr.querySelector('.cp-center-play');
       this._hud = sr.querySelector('.cp-hud');
@@ -5389,7 +5393,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         'play', 'playing', 'pause', 'ended', 'timeupdate', 'progress',
         'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough',
         'waiting', 'stalled', 'seeking', 'seeked', 'volumechange',
-        'ratechange', 'durationchange', 'emptied'
+        'ratechange', 'durationchange', 'emptied', 'trackschange', 'loadEnd'
       ];
       forward.forEach((evt) => {
         v.addEventListener(evt, () => {
@@ -5413,6 +5417,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           if ((evt === 'loadedmetadata' || evt === 'durationchange') && !this._remuxMode && Number.isFinite(v.duration) && v.duration > (this._knownDuration || 0)) {
             this._knownDuration = v.duration;
           }
+          if (evt === 'trackschange' || evt === 'loadEnd') { this._syncNativeTracks(); }
           if (evt === 'loadedmetadata') {
             this._syncNativeTracks();
             this._wireMediaSession();
@@ -6299,7 +6304,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           }
         }
         const curAud = this._audioTracks.find((t) => t.id === this._activeAudioIdx) || this._audioTracks[0];
-        if (!this._remuxMode && !this._autoRemuxAttempted && curAud && UNSUPPORTED_AUDIO_RE.test(curAud.codec || '')) {
+        if (!this._isMovi && !this._remuxMode && !this._autoRemuxAttempted && curAud && UNSUPPORTED_AUDIO_RE.test(curAud.codec || '')) {
           this._autoRemuxAttempted = true;
           this._switchToRemux(this._activeAudioIdx, this.currentTime || 0, !this._video.paused);
         }
@@ -6308,6 +6313,32 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
 
     _syncNativeTracks() {
       const v = this._video;
+      if (this._isMovi && typeof v.getAudioTracks === 'function') {
+        try {
+          const ma = v.getAudioTracks() || [];
+          if (ma.length) {
+            this._audioTracks = ma.map((t, i) => ({
+              index: i, id: t.id != null ? t.id : i, language: t.language || t.lang || '', lang: t.language || t.lang || '',
+              label: t.label || niceLang(t.language || t.lang) || ('Audio ' + (i + 1)),
+              codec: t.codec || '', enabled: !!(t.enabled || t.active), active: !!(t.enabled || t.active)
+            }));
+          }
+        } catch (_) {}
+      }
+      if (this._isMovi && typeof v.getSubtitleTracks === 'function') {
+        try {
+          const ms = v.getSubtitleTracks() || [];
+          if (ms.length) {
+            this._subTracks = ms.map((t, i) => ({
+              index: i, id: t.id != null ? t.id : i, language: t.language || t.lang || '', lang: t.language || t.lang || '',
+              label: t.label || niceLang(t.language || t.lang) || ('Subtitle ' + (i + 1)),
+              mode: (t.active || t.mode === 'showing') ? 'showing' : 'disabled',
+              active: !!(t.active || t.mode === 'showing'),
+              moviNative: true
+            }));
+          }
+        } catch (_) {}
+      }
       if (!this._audioTracks.length && v.audioTracks && v.audioTracks.length) {
         this._audioTracks = Array.from(v.audioTracks).map((t, i) => ({
           index: i, id: i, language: t.language || '', lang: t.language || '',
@@ -6387,6 +6418,13 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       });
       const v = this._video;
       const targetTrack = this._audioTracks.find((t) => t.id === idx || t.index === idx);
+      if (this._isMovi && typeof v.setAudioTrack === 'function') {
+        try {
+          v.setAudioTrack(idx);
+          this.dispatchEvent(new CustomEvent('audiotrackchange', { detail: { trackId: idx } }));
+          return true;
+        } catch (_) {}
+      }
       const nativeOk = !this._remuxMode && v.audioTracks && v.audioTracks.length > 1 &&
         (!targetTrack || !UNSUPPORTED_AUDIO_RE.test(targetTrack.codec || ''));
       if (nativeOk) {
@@ -6424,6 +6462,13 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         t.active = hit;
       });
       const trMeta = this._subTracks.find((t) => t.id === idx || t.index === idx) || {};
+      if (this._isMovi && trMeta.moviNative && typeof v.setSubtitleTrack === 'function') {
+        try {
+          v.setSubtitleTrack(idx);
+          this.dispatchEvent(new CustomEvent('subtitletrackchange', { detail: { trackId: idx } }));
+          return true;
+        } catch (_) {}
+      }
       const subUrl = trMeta.extUrl || (this._shortCode
         ? ((this._baseOrigin || '') + '/subtitle/' + encodeURIComponent(this._shortCode) + '?track=' + idx)
         : '');
@@ -6552,7 +6597,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
         this._audioCtx = new AC();
-        const srcNode = this._audioCtx.createMediaElementSource(this._video);
+        const mediaTarget = (this._isMovi && this._video.shadowRoot) ? (this._video.shadowRoot.querySelector('video,audio') || this._video) : this._video;
+        const srcNode = this._audioCtx.createMediaElementSource(mediaTarget);
         this._gainNode = this._audioCtx.createGain();
         srcNode.connect(this._gainNode);
         this._gainNode.connect(this._audioCtx.destination);
