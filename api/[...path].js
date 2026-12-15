@@ -6392,7 +6392,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this._src = remuxUrl;
       this._spin.classList.add('on');
       this._video.src = remuxUrl;
-      this._video.load();
+      if (typeof this._video.load === 'function') this._video.load();
       this._video.muted = wasMuted;
       this.volume = vol;
       this._brightness = bright;
@@ -6531,6 +6531,10 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this._remuxOffset = info.ss || 0;
       this._activeAudioIdx = info.audio || 0;
       this._autoRemuxAttempted = false;
+      if (this._isMovi) {
+        if (this.hasAttribute('sw')) this._video.setAttribute('sw', '');
+        else this._video.removeAttribute('sw');
+      }
       this._video.src = next;
       if (info.shortCode) this._probeTracks(info.shortCode, info.baseOrigin);
     }
@@ -6569,6 +6573,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     }
     fastSeek(val) {
       const t = Math.max(0, Number(val) || 0);
+      if (this._isMovi && typeof this._video.seek === 'function') { try { this._video.seek(t); return; } catch (_) {} }
       if (!this._remuxMode && typeof this._video.fastSeek === 'function') {
         try { this._video.fastSeek(t); return; } catch (_) {}
       }
@@ -6628,7 +6633,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     get videoHeight() { return this._video.videoHeight; }
     get error() { return this._video.error; }
 
-    load() { return this._video.load(); }
+    load() { return typeof this._video.load === 'function' ? this._video.load() : undefined; }
     play() { this._userPaused = false; return this._video.play(); }
     pause() { this._userPaused = true; return this._video.pause(); }
     requestPictureInPicture() {
@@ -6671,7 +6676,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     try {
       const cp = JSON.parse(localStorage.getItem('cp_prefs_v1') || '{}');
       const wantLang = cp && cp.defaultLang && cp.defaultLang !== 'auto' ? cp.defaultLang : '';
-      if (wantLang && SHORT_CODE && !SHORT_CODE.startsWith('ext_')) {
+      if (!mp._isMovi && wantLang && SHORT_CODE && !SHORT_CODE.startsWith('ext_')) {
         const cache = (window.__serverTracksCache = window.__serverTracksCache || {});
         if (!cache[SHORT_CODE]) {
           await Promise.race([
