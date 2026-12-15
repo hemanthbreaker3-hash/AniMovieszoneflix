@@ -3244,18 +3244,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   custom-player.player-fit-cover, custom-player.player-fit-cover::part(video) { object-fit: cover !important; }
   custom-player.player-fit-contain, custom-player.player-fit-contain::part(video) { object-fit: contain !important; }
 
-  /* Show Movi-Player's built-in controls (audio/subtitles/seek/speed) when visible; hide on tap or Hide Controls */
-  #playerWrapper:not(.controls-hidden) custom-player::part(chrome),
-  #playerWrapper:not(.controls-hidden) custom-player::part(controls),
-  #playerWrapper:not(.controls-hidden) custom-player::part(bottom-controls),
-  #playerWrapper:not(.controls-hidden) custom-player::part(control-bar),
-  #playerWrapper:not(.controls-hidden) custom-player::part(bottom-bar),
-  #playerWrapper:not(.controls-hidden) custom-player::part(progress-container) {
-    opacity: 1 !important;
-    visibility: visible !important;
-    pointer-events: auto !important;
-  }
-  .p4u-below-bar {
+.p4u-below-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     margin-top: 10px;
   }
@@ -3929,14 +3918,9 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(e.target.tagName)) return;
-  const el = activeEl();
-  if (!el) return;
-  const k = (e.key || '').toLowerCase();
-  if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
-  else if (k === 'arrowleft') { e.preventDefault(); try { el.currentTime = Math.max(0, (Number(el.currentTime) || 0) - 10); } catch (_) {} }
-  else if (k === 'arrowright') { e.preventDefault(); try { el.currentTime = Math.min(Number(el.duration) || 1e9, (Number(el.currentTime) || 0) + 10); } catch (_) {} }
-  else if (k === 'm') { e.preventDefault(); el.muted = !el.muted; showToast(el.muted ? 'Muted' : 'Unmuted'); }
-  else if (k === 'f') { e.preventDefault(); toggleFullscreen(); }
+  if (mp && e.target !== mp && !mp.contains(e.target) && typeof mp._handleKey === 'function') {
+    mp._handleKey(e);
+  }
 });
 
 // Top & Bottom Action Buttons
@@ -5680,8 +5664,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this.addEventListener('pointerup', endPtr);
       this.addEventListener('pointercancel', endPtr);
 
-      this.addEventListener('keydown', (e) => {
+      this._handleKey = (e) => {
         if (this._locked) return;
+        e.stopPropagation();
         const k = e.key.toLowerCase();
         if (k === ' ' || k === 'k') { e.preventDefault(); if (this.paused) this.play().catch(() => {}); else this.pause(); }
         else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); this.fastSeek(Math.max(0, this.currentTime - this._prefs.skipSec)); this._showRipple('left', '-' + this._prefs.skipSec + 's'); }
@@ -5706,7 +5691,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           this.fastSeek(this.duration * (Number(k) / 10));
           this._showHud((Number(k) * 10) + '%');
         }
-      });
+      };
+      this.addEventListener('keydown', this._handleKey);
     }
 
     _syncBarUI() {
