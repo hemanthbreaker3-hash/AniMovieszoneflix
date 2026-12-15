@@ -3113,7 +3113,7 @@ function loadScript(src) {
         '@media(max-width:540px){.cp-bar{padding:24px 10px max(8px,env(safe-area-inset-bottom)) 10px;gap:4px}.cp-row{flex-wrap:wrap;gap:4px}.cp-grp{width:100%;justify-content:space-between}.cp-btn{height:32px;min-width:32px;padding:0 5px}.cp-btn svg{width:17px;height:17px}.cp-time{font-size:11px;margin-left:auto}.cp-pop{position:fixed;left:10px;right:10px;bottom:86px;max-width:none;min-width:0}}' +
         '@media(max-height:460px){.cp-bar{padding:20px max(14px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));gap:4px}.cp-pop{max-height:62vh}}' +
         '</style>' +
-        '<div class="cp-video-wrap">' + (customElements.get('movi-player') ? '<movi-player part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high" nohotkeys theme="dark" themecolor="#ff7a00"></movi-player>' : '<video part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high"></video>') + '</div>' +
+        '<div class="cp-video-wrap"><movi-player part="video" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high" nohotkeys theme="dark" themecolor="#ff7a00"></movi-player></div>' +
         '<div class="cp-spin" part="spinner"><div class="cp-spin-ring"></div></div>' +
         '<button type="button" class="cp-center-play" aria-label="Play">' + ICO.play + '</button>' +
         '<div class="cp-hud"></div>' +
@@ -3157,8 +3157,9 @@ function loadScript(src) {
           '</div>' +
         '</div>';
 
-      this._video = sr.querySelector('movi-player, video');
-      this._isMovi = !!(this._video && this._video.tagName && this._video.tagName.toLowerCase() === 'movi-player');
+      /* STRICT_MOVI_V151 */
+      this._video = sr.querySelector('movi-player');
+      this._isMovi = true;
       this._spin = sr.querySelector('.cp-spin');
       this._centerPlay = sr.querySelector('.cp-center-play');
       this._hud = sr.querySelector('.cp-hud');
@@ -4284,12 +4285,7 @@ function loadScript(src) {
           }
         } catch (_) {}
       }
-      if (!this._audioTracks.length && v.audioTracks && v.audioTracks.length) {
-        this._audioTracks = Array.from(v.audioTracks).map((t, i) => ({
-          index: i, id: i, language: t.language || '', lang: t.language || '',
-          label: t.label || niceLang(t.language) || ('Audio ' + (i + 1)),
-          codec: '', enabled: !!t.enabled, active: !!t.enabled
-        }));
+      if (this._audioTracks.length) {
         if (this._prefs.defaultLang && this._prefs.defaultLang !== 'auto' && !this._manualAudioForCode && this._audioTracks.length > 1) {
           const matched = matchAudioTrackByLang(this._audioTracks, this._prefs.defaultLang) || this._audioTracks[0];
           if (matched && matched.id !== this._activeAudioIdx) {
@@ -4298,23 +4294,6 @@ function loadScript(src) {
         }
         this._syncBarUI();
         this.dispatchEvent(new Event('trackschange'));
-      }
-      if (!this._subTracks.length && v.textTracks && v.textTracks.length) {
-        const list = [];
-        for (let i = 0; i < v.textTracks.length; i++) {
-          const tt = v.textTracks[i];
-          if (tt.kind && !/subtitles?|captions?/i.test(tt.kind)) continue;
-          list.push({
-            index: i, id: i, language: tt.language || '', lang: tt.language || '',
-            label: tt.label || niceLang(tt.language) || ('Subtitle ' + (i + 1)),
-            mode: tt.mode, active: tt.mode === 'showing'
-          });
-        }
-        if (list.length) {
-          this._subTracks = list;
-          this._syncBarUI();
-          this.dispatchEvent(new Event('trackschange'));
-        }
       }
     }
 
@@ -4362,26 +4341,12 @@ function loadScript(src) {
         t.active = t.enabled;
       });
       const v = this._video;
-      const targetTrack = this._audioTracks.find((t) => t.id === idx || t.index === idx);
-      if (this._isMovi && typeof v.setAudioTrack === 'function') {
+      if (v && typeof v.setAudioTrack === 'function') {
         try {
           v.setAudioTrack(idx);
           this.dispatchEvent(new CustomEvent('audiotrackchange', { detail: { trackId: idx } }));
           return true;
         } catch (_) {}
-      }
-      const nativeOk = !this._remuxMode && v.audioTracks && v.audioTracks.length > 1 &&
-        (!targetTrack || !UNSUPPORTED_AUDIO_RE.test(targetTrack.codec || ''));
-      if (nativeOk) {
-        for (let i = 0; i < v.audioTracks.length; i++) {
-          try { v.audioTracks[i].enabled = (i === idx); } catch (_) {}
-        }
-        this.dispatchEvent(new CustomEvent('audiotrackchange', { detail: { trackId: idx } }));
-        return true;
-      }
-      if (this._shortCode) {
-        this._switchToRemux(idx, this.currentTime || 0, !v.paused || !this._userPaused);
-        return true;
       }
       return false;
     }
@@ -4395,7 +4360,7 @@ function loadScript(src) {
       if (id === null || id === undefined || Number(id) < 0) {
         this._activeSubIdx = null;
         this._subTracks.forEach((t) => { t.mode = 'disabled'; t.active = false; });
-        Array.from(v.textTracks || []).forEach((tt) => { try { tt.mode = 'disabled'; } catch (_) {} });
+        if (v && typeof v.setSubtitleTrack === 'function') { try { v.setSubtitleTrack(null); } catch (_) {} }
         this.dispatchEvent(new CustomEvent('subtitletrackchange', { detail: { trackId: null } }));
         return true;
       }
@@ -4406,44 +4371,8 @@ function loadScript(src) {
         t.mode = hit ? 'showing' : 'disabled';
         t.active = hit;
       });
-      const trMeta = this._subTracks.find((t) => t.id === idx || t.index === idx) || {};
-      if (this._isMovi && trMeta.moviNative && typeof v.setSubtitleTrack === 'function') {
-        try {
-          v.setSubtitleTrack(idx);
-          this.dispatchEvent(new CustomEvent('subtitletrackchange', { detail: { trackId: idx } }));
-          return true;
-        } catch (_) {}
-      }
-      const subUrl = trMeta.extUrl || (this._shortCode
-        ? ((this._baseOrigin || '') + '/subtitle/' + encodeURIComponent(this._shortCode) + '?track=' + idx)
-        : '');
-      if (subUrl) {
-        Array.from(v.querySelectorAll('track[data-cp-sub]')).forEach((el) => el.remove());
-        Array.from(v.textTracks || []).forEach((tt) => { try { tt.mode = 'disabled'; } catch (_) {} });
-        const trEl = document.createElement('track');
-        trEl.setAttribute('data-cp-sub', String(idx));
-        trEl.kind = 'subtitles';
-        trEl.label = trMeta.label || ('Subtitle ' + (idx + 1));
-        if (trMeta.language) trEl.srclang = trMeta.language;
-        trEl.src = subUrl;
-        trEl.default = true;
-        trEl.addEventListener('load', () => {
-          try {
-            const eff = this._effectiveSubDelay(); if (trEl.track && eff !== 0) this._applySubDelayToTrack(trEl.track, eff);
-          } catch (_) {}
-        });
-        v.appendChild(trEl);
-        setTimeout(() => {
-          try {
-            if (trEl.track) trEl.track.mode = 'showing';
-            const last = v.textTracks && v.textTracks[v.textTracks.length - 1];
-            if (last) last.mode = 'showing';
-          } catch (_) {}
-        }, 40);
-      } else if (v.textTracks && v.textTracks.length) {
-        for (let i = 0; i < v.textTracks.length; i++) {
-          try { v.textTracks[i].mode = (i === idx) ? 'showing' : 'disabled'; } catch (_) {}
-        }
+      if (v && typeof v.setSubtitleTrack === 'function') {
+        try { v.setSubtitleTrack(idx); } catch (_) {}
       }
       this.dispatchEvent(new CustomEvent('subtitletrackchange', { detail: { trackId: idx } }));
       return true;
@@ -4594,7 +4523,7 @@ function loadScript(src) {
 window.__bootMoviPlayer = async function bootMoviPlayer() {
   showLoading();
   try {
-    await customElements.whenDefined('custom-player');
+    await Promise.all([customElements.whenDefined('movi-player'), customElements.whenDefined('custom-player')]);
     mp.muted = false;
     mp.removeAttribute('muted');
     mp.volume = 1;
