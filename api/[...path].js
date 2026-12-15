@@ -4936,7 +4936,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         '.cp-center-play:hover{transform:translate(-50%,-50%) scale(1.08);background:var(--cp-accent)}' +
         '.cp-center-play:active{transform:translate(-50%,-50%) scale(.95)}' +
         '.cp-center-play svg{width:28px;height:28px;margin-left:2px}' +
-        '.cp-hud{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(.96);z-index:9;padding:9px 18px;border-radius:999px;background:rgba(10,14,22,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:700;letter-spacing:.2px;pointer-events:none;opacity:0;transition:opacity .15s ease,transform .15s ease;white-space:nowrap;box-shadow:0 10px 28px rgba(0,0,0,.55)}' +
+        '.cp-hud{position:absolute;top:22%;left:50%;transform:translate(-50%,-50%) scale(.96);z-index:9;padding:9px 18px;border-radius:999px;background:rgba(10,14,22,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:700;letter-spacing:.2px;pointer-events:none;opacity:0;transition:opacity .15s ease,transform .15s ease;white-space:nowrap;box-shadow:0 10px 28px rgba(0,0,0,.55)}' +
         '.cp-hud.show{opacity:1;transform:translate(-50%,-50%) scale(1)}' +
         '.cp-meter{position:absolute;top:50%;transform:translateY(-50%);z-index:9;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 9px;border-radius:16px;background:rgba(10,14,22,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.15);color:#fff;pointer-events:none;opacity:0;transition:opacity .15s ease;box-shadow:0 12px 28px rgba(0,0,0,.55)}' +
         '.cp-meter.left{left:18px}.cp-meter.right{right:18px}.cp-meter.show{opacity:1}' +
@@ -5412,8 +5412,11 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         const host = this.closest('#playerWrapper') || this;
         const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || host.classList.contains('is-pseudo-fs'));
         if (!isFs) {
-          if (host.requestFullscreen) await host.requestFullscreen().catch(() => host.classList.add('is-pseudo-fs'));
-          else host.classList.add('is-pseudo-fs');
+          let entered = false;
+          if (host.requestFullscreen) {
+            try { await host.requestFullscreen(); entered = !!document.fullscreenElement; } catch (_) {}
+          }
+          if (!entered) host.classList.add('is-pseudo-fs');
         }
         const rot = host.classList.toggle('is-landscape-rot');
         try {
@@ -5422,7 +5425,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
             host.classList.remove('is-landscape-rot');
           }
         } catch (_) {}
-        this._syncFsState();
+        const nowFs = !!(document.fullscreenElement || document.webkitFullscreenElement || host.classList.contains('is-pseudo-fs'));
+        this.classList.toggle('cp-fs', nowFs);
+        this._fsBtn.innerHTML = nowFs ? ICO.fsExit : ICO.fs;
         this._showHud(rot ? 'Landscape' : 'Portrait');
       });
 
@@ -5440,26 +5445,33 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         }
       });
 
+      const flashUnlock = () => {
+        this._unlockBtn.classList.add('show');
+        clearTimeout(this._unlockHideTimer);
+        this._unlockHideTimer = setTimeout(() => this._unlockBtn.classList.remove('show'), 4000);
+      };
+      this._flashUnlock = flashUnlock;
       this._lockBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this._locked = true;
         this._closePops(null);
         this.classList.add('cp-locked');
-        this._unlockBtn.classList.add('show');
+        flashUnlock();
         this._emitState();
         this._showHud('Screen Locked');
-        setTimeout(() => this._unlockBtn.classList.remove('show'), 2600);
       });
 
-      this._unlockBtn.addEventListener('click', (e) => {
+      const doUnlock = (e) => {
         e.stopPropagation();
+        clearTimeout(this._unlockHideTimer);
         this._locked = false;
         this.classList.remove('cp-locked');
         this._unlockBtn.classList.remove('show');
         this._bumpIdle();
         this._emitState();
         this._showHud('Screen Unlocked');
-      });
+      };
+      this._unlockBtn.addEventListener('click', doUnlock);
 
       this._fsBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -5471,10 +5483,15 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
             host.classList.remove('is-pseudo-fs', 'is-landscape-rot');
             try { screen.orientation?.unlock?.(); } catch (_) {}
           } else {
-            if (host.requestFullscreen) await host.requestFullscreen().catch(() => host.classList.add('is-pseudo-fs'));
-            else if (host.webkitRequestFullscreen) host.webkitRequestFullscreen();
-            else if (typeof this._video.webkitEnterFullscreen === 'function') this._video.webkitEnterFullscreen();
-            else host.classList.add('is-pseudo-fs');
+            let entered = false;
+            if (host.requestFullscreen) {
+              try { await host.requestFullscreen(); entered = !!document.fullscreenElement; } catch (_) {}
+            } else if (host.webkitRequestFullscreen) {
+              try { host.webkitRequestFullscreen(); entered = !!document.webkitFullscreenElement; } catch (_) {}
+            } else if (typeof this._video.webkitEnterFullscreen === 'function') {
+              try { this._video.webkitEnterFullscreen(); entered = true; } catch (_) {}
+            }
+            if (!entered) host.classList.add('is-pseudo-fs');
             if (this._prefs.autoRotate) {
               try { await screen.orientation?.lock?.('landscape'); } catch (_) {}
             }
@@ -5548,10 +5565,10 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       };
 
       this.addEventListener('pointerdown', (e) => {
-        if (e.target.closest?.('.cp-bar,.cp-pop,.cp-center-play,.cp-unlock')) return;
+        const _t0 = (e.composedPath && e.composedPath()[0]) || e.target;
+        if (_t0 && _t0.closest && _t0.closest('.cp-bar,.cp-pop,.cp-center-play,.cp-unlock')) return;
         if (this._locked) {
-          this._unlockBtn.classList.add('show');
-          setTimeout(() => this._unlockBtn.classList.remove('show'), 2600);
+          this._flashUnlock?.();
           return;
         }
         activePtr = e.pointerId;
@@ -5626,7 +5643,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         if (wasHold) { moved = false; mode = null; return; }
         if (mode === 'seek' && moved) {
           this.fastSeek(seekTarget);
-        } else if (!moved && !e.target.closest?.('.cp-bar,.cp-pop,.cp-center-play,.cp-unlock')) {
+        } else if (!moved && !(((e.composedPath && e.composedPath()[0]) || e.target)?.closest?.('.cp-bar,.cp-pop,.cp-center-play,.cp-unlock'))) {
           const now = Date.now();
           const rect = this.getBoundingClientRect();
           const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
