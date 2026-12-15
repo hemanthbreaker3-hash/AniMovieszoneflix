@@ -381,7 +381,7 @@
     position:absolute!important;right:14px!important;left:auto!important;bottom:78px!important;top:auto!important;
     max-width:min(320px,82%)!important;max-height:calc(100% - 120px)!important;z-index:10020!important;
   }
-  .p4u-stage.controls-hidden .p4u-fs-bottom{
+  .p4u-stage.is-playing.is-idle .p4u-fs-bottom,.p4u-stage.controls-hidden .p4u-fs-bottom{
     opacity:0!important;visibility:hidden!important;pointer-events:none!important;
   }
   .p4u-fs-seek{display:flex;align-items:center;gap:8px;width:100%}
@@ -395,6 +395,7 @@
     display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;
     transition:background .15s ease,border-color .15s ease,color .15s ease;
   }
+  @media(max-width:640px){.p4u-fs-acts{gap:2px!important}.p4u-fs-group{gap:2px!important}.p4u-fs-btn{height:28px!important;padding:0 5px!important;min-width:26px!important}.p4u-fs-btn .fs-lbl{display:none!important}.p4u-fs-vol .p4u-vol-range{display:none!important}}
   .p4u-fs-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
   .p4u-fs-btn:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.18);color:#fff}
   .p4u-fs-vol{display:inline-flex;align-items:center;gap:4px}
@@ -812,15 +813,13 @@
       {% if _bg %}<div class="p4u-backdrop" style="background-image:url('{{ _bg }}')"></div>{% endif %}
       <img id="p4uFramePreview" class="p4u-frame-preview" src="{{ _bg or '/static/images/poster.jpg' }}" alt="" aria-hidden="true">
 
-      <custom-player id="moviPlayer" playsinline autoplay preload="auto" spinnerdelay="400" fastseek theme="dark" themecolor="#ff7a00" tabindex="0"></custom-player>
+      <custom-player id="moviPlayer" {% if _bg %}poster="{{ _bg }}"{% endif %} playsinline autoplay preload="auto" spinnerdelay="400" fastseek theme="dark" themecolor="#ff7a00" tabindex="0"></custom-player>
 
       <div class="p4u-center-cluster" id="p4uCenterCluster">
-        <button type="button" class="p4u-center-skip" id="centerBackBtn" aria-label="Rewind 10 seconds">-10s</button>
         <button type="button" class="p4u-center-play" id="centerPlayBtn" aria-label="Play or Pause">
-          <svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-          <svg class="icon-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <svg class="icon-play" viewBox="0 0 24 24"><path d="M8.66 4.99 L18.06 10.54 A1.7 1.7 0 0 1 18.06 13.46 L8.66 19.01 A1.7 1.7 0 0 1 6.10 17.55 L6.10 6.45 A1.7 1.7 0 0 1 8.66 4.99 Z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24"><rect x="6.4" y="4.75" width="3.8" height="14.5" rx="1.45"/><rect x="13.8" y="4.75" width="3.8" height="14.5" rx="1.45"/></svg>
         </button>
-        <button type="button" class="p4u-center-skip" id="centerFwdBtn" aria-label="Forward 10 seconds">+10s</button>
       </div>
       <div class="p4u-tap-ripple left" id="p4uTapRippleL">⏪ -10s</div>
       <div class="p4u-tap-ripple right" id="p4uTapRippleR">+10s ⏩</div>
@@ -949,7 +948,7 @@
       </div>
     </div>
 
-    {% if _wg and _wg|length >= 1 %}
+    {% if _wg and (_wg|length > 1 or (_wg[0].buttons is defined and _wg[0].buttons|length > 1)) %}
     <div class="p4u-below-bar">
       <div class="p4u-ep-nav-row">
         <button type="button" class="p4u-ep-pill" id="prevGroupBtn" disabled>← Previous</button>
@@ -1446,7 +1445,7 @@ function syncPlayUI() {
   const ppBtn = document.getElementById('pcPlayPauseBtn');
   if (ppBtn) ppBtn.innerHTML = playing ? '⏸ <span class="lbl-txt">Pause</span>' : '▶ <span class="lbl-txt">Play</span>';
   const fsPpBtn = document.getElementById('fsPlayBtn');
-  if (fsPpBtn) fsPpBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
+  if (fsPpBtn) fsPpBtn.innerHTML = playing ? '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6.4" y="4.75" width="3.8" height="14.5" rx="1.45"/><rect x="13.8" y="4.75" width="3.8" height="14.5" rx="1.45"/></svg>' : '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8.66 4.99 L18.06 10.54 A1.7 1.7 0 0 1 18.06 13.46 L8.66 19.01 A1.7 1.7 0 0 1 6.10 17.55 L6.10 6.45 A1.7 1.7 0 0 1 8.66 4.99 Z"/></svg>';
 }
 document.getElementById('pcPlayPauseBtn')?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -2856,7 +2855,7 @@ function recoverStream(url) {
       (typeof el.play === 'function' ? el.play() : null)?.catch(() => { syncPlayUI(); hideLoading(); });
     };
     el.addEventListener('loadedmetadata', restore, { once: true });
-    setTimeout(() => { if (recoveryInFlight) { recoveryInFlight = false; hideLoading(); } }, 8000);
+    setTimeout(() => { if (recoveryInFlight) { recoveryInFlight = false; hideLoading(); } }, 3500);
   } catch (_) {
     recoveryInFlight = false;
     hideLoading();
@@ -3640,7 +3639,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
         }
       }
     if (!gotMeta) { hideLoading(); syncPlayUI(); }
-    }, 8000);
+    }, 3500);
     (typeof mp.play === 'function' ? mp.play() : null)?.catch(() => {
       try {
         mp.muted = true;

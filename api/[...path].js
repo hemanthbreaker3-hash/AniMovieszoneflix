@@ -3229,6 +3229,8 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
     transition: opacity .35s ease;
   }
   .p4u-stage.is-playing .p4u-backdrop { opacity: 0; }
+  .p4u-stage.is-playing #centerPlayBtn { opacity: 0; pointer-events: none; }
+  .p4u-stage.is-playing.controls-hidden .p4u-top { opacity: 0; pointer-events: none; }
 
   .p4u-stage custom-player {
     position: relative;
@@ -3567,7 +3569,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   <div>
     <div class="p4u-stage" id="playerWrapper">
   ${posterUrl ? `<div class="p4u-backdrop" style="background-image:url('${escapeHtml(posterUrl)}')"></div>` : ''}
-  <custom-player id="moviPlayer" engine="wasm" playsinline controls preload="auto" spinnerdelay="400" subtitlepicker fastseek resume persist theme="dark" themecolor="#ff7a00" tabindex="0"></custom-player>
+  <custom-player id="moviPlayer" ${posterUrl ? `poster="${escapeHtml(posterUrl)}"` : ''} playsinline controls preload="auto" spinnerdelay="400" subtitlepicker fastseek resume persist theme="dark" themecolor="#ff7a00" tabindex="0"></custom-player>
   <button type="button" class="p4u-center-play" id="centerPlayBtn" aria-label="Play or Pause">
     <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
   </button>
@@ -3597,7 +3599,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   <div class="p4u-pop quality-pop" id="switchPop" role="menu"><div class="pop-title">Switch Quality / Stream</div><div id="switchPopList"></div></div>
   <div class="p4u-pop external-pop" id="laptopPop" role="menu"><div class="pop-title">Open in External Player</div><div id="laptopPopList"></div></div>
     </div>
-    ${watchGroups.length >= 1 ? `<div class="p4u-below-bar">
+    ${(watchGroups.length > 1 || (watchGroups[0] && Array.isArray(watchGroups[0].buttons) && watchGroups[0].buttons.length > 1)) ? `<div class="p4u-below-bar">
       <button type="button" class="p4u-ep-pill" id="prevGroupBtn" disabled>← Previous</button>
       <button type="button" class="p4u-up-btn" id="episodesDrawerBtn">Episodes</button>
       <button type="button" class="p4u-ep-pill" id="nextGroupBtn" disabled>Next Episode →</button>
@@ -4742,7 +4744,7 @@ function recoverStream(url) {
       (typeof el.play === 'function' ? el.play() : null)?.catch(() => {});
     };
     el.addEventListener('loadedmetadata', restore, { once: true });
-    setTimeout(() => { if (recoveryInFlight) { recoveryInFlight = false; hideLoading(); } }, 8000);
+    setTimeout(() => { if (recoveryInFlight) { recoveryInFlight = false; hideLoading(); } }, 3500);
   } catch (_) {
     recoveryInFlight = false;
     hideLoading();
@@ -5536,7 +5538,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
         }
       }
     if (!gotMeta) { hideLoading(); syncPlayUI(); }
-    }, 8000);
+    }, 3500);
     (typeof mp.play === 'function' ? mp.play() : null)?.catch(() => {
       try {
         mp.muted = true;
@@ -7066,69 +7068,104 @@ export default async function handler(req, res) {
         });
         return;
       }
-      const targetUrl = new URL(`${cloudflareUrl}${requestPath}`);
-      const transport = targetUrl.protocol === 'https:' ? https : http;
-      const headers = {
-        accept: req.headers.accept || '*/*',
-        'user-agent': req.headers['user-agent'] || 'AniMovieszoneflix-Vercel-Gateway',
-        host: targetUrl.host,
-        'x-forwarded-host': req.headers.host || '',
-        'x-forwarded-proto': 'https',
-        'ngrok-skip-browser-warning': '1',
-      };
-      if (req.headers.range) headers.range = req.headers.range;
-      if (req.headers['if-range']) headers['if-range'] = req.headers['if-range'];
-      if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+      const proxyPool = [cloudflareUrl]
+        .concat(Array.isArray(state.proxy_urls) ? state.proxy_urls : [])
+        .concat(Array.isArray(state.backup_urls) ? state.backup_urls : [])
+        .concat(String(process.env.MEDIA_PROXY_URLS || '').split(',').map((s) => s.trim()))
+        .filter((u, i, arr) => u && /^https?:\/\//i.test(u) && !isVercelUrl(u) && arr.indexOf(u) === i);
 
-      const clientReq = transport.request(targetUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers }, (backendRes) => {
-        const responseHeaders = { ...backendRes.headers };
-        const status = backendRes.statusCode || 502;
-        const ctype = String(responseHeaders['content-type'] || responseHeaders['Content-Type'] || '').toLowerCase();
-        const ngrokErr = responseHeaders['ngrok-error-code'] || responseHeaders['Ngrok-Error-Code'] || '';
-        // Never pipe ngrok interstitial / error HTML into the video player
-        if (ngrokErr || status === 403 || status === 429 || (ctype.includes('text/html') && status >= 400)) {
-          backendRes.resume();
-          const msg = ngrokErr === 'ERR_NGROK_725'
-            ? 'VPS tunnel bandwidth limit reached (ngrok). Upgrade ngrok plan or wait for monthly reset, then streams will work again.'
-            : (ngrokErr
-              ? ('Media tunnel error: ' + ngrokErr + '. Check VPS ngrok is online and not rate-limited.')
-              : 'Media backend returned an error page instead of video. Check VPS/ngrok tunnel.');
-          sendJson(res, status === 403 || status === 429 ? status : 502, {
-            error: 'Media backend unavailable',
-            message: msg,
-            ngrok_error: ngrokErr || null,
-          });
-          return;
-        }
-        // Normalize CORS for browser / custom-player
-        responseHeaders['access-control-allow-origin'] = '*';
-        responseHeaders['access-control-expose-headers'] = 'Content-Length, Content-Range, Accept-Ranges, Content-Disposition, Content-Type';
-        responseHeaders['access-control-allow-methods'] = 'GET, HEAD, OPTIONS';
-        responseHeaders['cache-control'] = 'no-store, no-cache, must-revalidate, max-age=0';
-        delete responseHeaders['content-encoding'];
-        delete responseHeaders['transfer-encoding'];
-        // Avoid redirect loops if backend somehow redirects
-        delete responseHeaders['location'];
-        res.writeHead(status, responseHeaders);
-        if (req.method === 'HEAD') {
-          res.end();
-          backendRes.resume();
-          return;
-        }
-        backendRes.pipe(res);
+      let activeClientReq = null;
+      let clientClosed = false;
+      req.on('close', () => {
+        clientClosed = true;
+        try { if (activeClientReq && !res.writableEnded) activeClientReq.destroy(); } catch (_) {}
       });
-      clientReq.on('error', (error) => {
-        if (!res.headersSent) {
-          sendJson(res, 502, {
-            error: 'Bad Gateway',
-            message: 'Could not connect to media backend.',
-            detail: String(error?.message || error),
-          });
-        } else {
-          res.destroy(error);
-        }
-      });
-      clientReq.end();
+
+      const tryProxyAt = (poolIdx) => {
+        if (clientClosed || res.headersSent) return;
+        const base = (proxyPool[poolIdx] || cloudflareUrl).replace(/\/+$/, '');
+        const targetUrl = new URL(`${base}${requestPath}`);
+        const transport = targetUrl.protocol === 'https:' ? https : http;
+        const proxyAgent = targetUrl.protocol === 'https:' ? _proxyHttpsAgent : _proxyHttpAgent;
+        const headers = {
+          accept: req.headers.accept || '*/*',
+          'user-agent': req.headers['user-agent'] || 'Stream-Vercel-Gateway',
+          host: targetUrl.host,
+          'x-forwarded-host': req.headers.host || '',
+          'x-forwarded-proto': 'https',
+          'ngrok-skip-browser-warning': '1',
+        };
+        if (req.headers.range) headers.range = req.headers.range;
+        if (req.headers['if-range']) headers['if-range'] = req.headers['if-range'];
+        if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+
+        const clientReq = transport.request(
+          targetUrl,
+          { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers, agent: proxyAgent },
+          (backendRes) => {
+            const responseHeaders = { ...backendRes.headers };
+            const status = backendRes.statusCode || 502;
+            const ctype = String(responseHeaders['content-type'] || responseHeaders['Content-Type'] || '').toLowerCase();
+            const ngrokErr = responseHeaders['ngrok-error-code'] || responseHeaders['Ngrok-Error-Code'] || '';
+            if (ngrokErr || status === 403 || status === 429 || status === 502 || status === 503 || (ctype.includes('text/html') && status >= 400)) {
+              backendRes.resume();
+              if (poolIdx + 1 < proxyPool.length) {
+                tryProxyAt(poolIdx + 1);
+                return;
+              }
+              const msg = ngrokErr === 'ERR_NGROK_725'
+                ? 'VPS tunnel bandwidth limit reached (ngrok). Upgrade ngrok plan or wait for monthly reset, then streams will work again.'
+                : (ngrokErr
+                  ? ('Media tunnel error: ' + ngrokErr + '. Check VPS ngrok is online and not rate-limited.')
+                  : 'Media backend returned an error page instead of video. Check VPS/ngrok tunnel.');
+              sendJson(res, status === 403 || status === 429 ? status : 502, {
+                error: 'Media backend unavailable',
+                message: msg,
+                ngrok_error: ngrokErr || null,
+              });
+              return;
+            }
+            responseHeaders['access-control-allow-origin'] = '*';
+            responseHeaders['access-control-expose-headers'] = 'Content-Length, Content-Range, Accept-Ranges, Content-Disposition, Content-Type';
+            responseHeaders['access-control-allow-methods'] = 'GET, HEAD, OPTIONS';
+            if (pathname.startsWith('/api/tracks/') || pathname.startsWith('/subtitle/')) {
+              responseHeaders['cache-control'] = 'public, max-age=3600, s-maxage=3600';
+            } else {
+              responseHeaders['cache-control'] = 'no-store, no-cache, must-revalidate, max-age=0';
+            }
+            delete responseHeaders['content-encoding'];
+            delete responseHeaders['transfer-encoding'];
+            delete responseHeaders['location'];
+            res.writeHead(status, responseHeaders);
+            if (req.method === 'HEAD') {
+              res.end();
+              backendRes.resume();
+              return;
+            }
+            backendRes.pipe(res);
+          }
+        );
+        activeClientReq = clientReq;
+        clientReq.on('error', (error) => {
+          if (clientClosed) return;
+          if (!res.headersSent && poolIdx + 1 < proxyPool.length) {
+            tryProxyAt(poolIdx + 1);
+            return;
+          }
+          if (!res.headersSent) {
+            sendJson(res, 502, {
+              error: 'Bad Gateway',
+              message: 'Could not connect to media backend.',
+              detail: String(error?.message || error),
+            });
+          } else {
+            res.destroy(error);
+          }
+        });
+        clientReq.setTimeout(25000, () => { try { clientReq.destroy(new Error('Upstream timeout')); } catch (_) {} });
+        clientReq.end();
+      };
+      tryProxyAt(0);
       return;
     }
 
