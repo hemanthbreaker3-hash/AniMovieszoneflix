@@ -3587,6 +3587,7 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
     <div class="p4u-top-actions">
       <button type="button" class="p4u-circle-btn" id="pcLaptopBtn" title="External Player" aria-label="External Player"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcDownloadBtn" title="Download" aria-label="Download"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></button>
+      <button type="button" class="p4u-circle-btn" id="pcSwitchBtn" title="Switch Quality" aria-label="Switch Quality"><svg viewBox="0 0 24 24"><rect x="2.75" y="4.25" width="18.5" height="13.5" rx="2.75"/><path d="M8.25 21h7.5M12 17.75V21"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcFitBtn" title="Fit / Fill" aria-label="Fit or Fill"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcRetryBtn" title="Retry" aria-label="Retry"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4.8 9a8 8 0 0 1 13.4-2L20 12M4 17v-5h5"/><path d="M19.2 15a8 8 0 0 1-13.4 2L4 12"/></svg></button>
       <button type="button" class="p4u-circle-btn" id="pcShareBtn" title="Share" aria-label="Share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></button>
@@ -3596,15 +3597,11 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
   <div class="p4u-pop quality-pop" id="switchPop" role="menu"><div class="pop-title">Switch Quality / Stream</div><div id="switchPopList"></div></div>
   <div class="p4u-pop external-pop" id="laptopPop" role="menu"><div class="pop-title">Open in External Player</div><div id="laptopPopList"></div></div>
     </div>
-    <div class="p4u-below-bar">
+    ${watchGroups.length >= 1 ? `<div class="p4u-below-bar">
       <button type="button" class="p4u-ep-pill" id="prevGroupBtn" disabled>← Previous</button>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        ${watchGroups.length >= 1 ? '<button type="button" class="p4u-up-btn" id="episodesDrawerBtn">^ EPISODES</button>' : ''}
-        <button type="button" class="p4u-up-btn" id="pcSwitchBtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg> Switch</button>
-        <button type="button" class="p4u-up-btn" id="pcHideCtrlBtn" aria-pressed="false" title="Hide or show player overlay controls">👁 Hide</button>
-      </div>
+      <button type="button" class="p4u-up-btn" id="episodesDrawerBtn">Episodes</button>
       <button type="button" class="p4u-ep-pill" id="nextGroupBtn" disabled>Next Episode →</button>
-    </div>
+    </div>` : ''}
     ${watchGroups.length >= 1 ? `<div class="watch-side-card side-eps" id="sideEpsCard" style="margin-top:14px"><div class="side-eps-head"><h3>Episodes / Playlist</h3><button type="button" class="side-eps-expand-btn" id="sideEpsExpandBtn">⤢ Expand</button></div><div class="side-season-bar" id="sideSeasonBar"></div><div class="side-ep-tools"><select id="seasonFilter" aria-label="Select season"><option value="all">All Seasons</option></select><input id="episodeSearch" type="search" placeholder="Search EP…"></div><div class="side-ep-list" id="sideEpList"></div><div class="side-ep-count" id="episodeCount"></div></div>` : ''}
     <div class="watch-info-card">
       <h1>${escapeHtml(file.filename || 'Media')}</h1>
@@ -4822,6 +4819,19 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     guj: 'Gujarati', gu: 'Gujarati', pan: 'Punjabi', pa: 'Punjabi', urd: 'Urdu', ur: 'Urdu', und: 'Unknown'
   };
 
+  const ICO = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8.66 4.99 L18.06 10.54 A1.7 1.7 0 0 1 18.06 13.46 L8.66 19.01 A1.7 1.7 0 0 1 6.10 17.55 L6.10 6.45 A1.7 1.7 0 0 1 8.66 4.99 Z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6.4" y="4.75" width="3.8" height="14.5" rx="1.45"/><rect x="13.8" y="4.75" width="3.8" height="14.5" rx="1.45"/></svg>',
+    rw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 5.5A7.5 7.5 0 1 1 5.3 11"/><path d="M5 4v4.5h4.5"/><text x="12" y="15.2" text-anchor="middle" font-size="6.8" font-weight="800" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">10</text></svg>',
+    fw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 5.5A7.5 7.5 0 1 0 18.7 11"/><path d="M19 4v4.5h-4.5"/><text x="12" y="15.2" text-anchor="middle" font-size="6.8" font-weight="800" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">10</text></svg>',
+    vol: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.25 9.2h3.2l4.3-3.55v12.7l-4.3-3.55h-3.2a1.5 1.5 0 0 1-1.5-1.5v-2.6a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M15.15 9.05a4.2 4.2 0 0 1 0 5.9M18.15 6.15a8.25 8.25 0 0 1 0 11.7"/></svg>',
+    muted: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.25 9.2h3.2l4.3-3.55v12.7l-4.3-3.55h-3.2a1.5 1.5 0 0 1-1.5-1.5v-2.6a1.5 1.5 0 0 1 1.5-1.5Zm11.95-.2 5.1 5.1m0-5.1-5.1 5.1"/></svg>',
+    audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17.4V6.7l10.5-2.15v10.7"/><ellipse cx="6.15" cy="18" rx="2.85" ry="2.35"/><ellipse cx="16.65" cy="15.8" rx="2.85" ry="2.35"/></svg>',
+    sub: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3"/><path d="M6.75 13.25h4.5m2.5 0h3.5M6.75 16.25h3m2.5 0h5"/></svg>',
+    pip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.75" y="4.25" width="18.5" height="15.5" rx="2.75"/><rect x="11.5" y="11" width="7.2" height="5.4" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+    fs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>'
+  };
+
   function fmtT(sec) {
     sec = Math.max(0, Math.floor(Number(sec) || 0));
     const h = Math.floor(sec / 3600);
@@ -4867,46 +4877,58 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         '<style>' +
         ':host{display:block;position:relative;width:100%;height:100%;background:#000;overflow:hidden;font-family:system-ui,-apple-system,sans-serif;--cp-accent:#ff7a00}' +
         'video{width:100%;height:100%;display:block;background:#000;object-fit:inherit}' +
-        'video::cue{background:rgba(0,0,0,.78);color:#fff;font-size:1.05em;line-height:1.35}' +
+        'video::cue{background:rgba(8,10,16,.84);color:#fff;font-size:1.05em;line-height:1.38;text-shadow:0 1px 3px rgba(0,0,0,.9)}' +
         '.cp-spin{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;z-index:4}' +
         ':host([controls]) .cp-spin.on{display:flex}' +
-        '.cp-spin-ring{width:42px;height:42px;border-radius:50%;border:3px solid rgba(255,255,255,.22);border-top-color:var(--cp-accent);animation:cpSpin .8s linear infinite}' +
+        '.cp-spin-ring{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:var(--cp-accent);animation:cpSpin .75s linear infinite}' +
         '@keyframes cpSpin{to{transform:rotate(360deg)}}' +
-        '.cp-bar{display:none;position:absolute;left:0;right:0;bottom:0;z-index:5;padding:28px 12px 10px;background:linear-gradient(transparent,rgba(0,0,0,.88));color:#fff;flex-direction:column;gap:6px;transition:opacity .2s ease}' +
+        '.cp-bar{display:none;position:absolute;left:0;right:0;bottom:0;z-index:5;padding:34px 14px 11px;background:linear-gradient(0deg,rgba(5,7,12,.94) 0%,rgba(5,7,12,.68) 62%,transparent 100%);color:#fff;flex-direction:column;gap:8px;transition:opacity .22s ease,transform .22s ease}' +
         ':host([controls]) .cp-bar{display:flex}' +
-        ':host([controls].cp-idle) .cp-bar{opacity:0;pointer-events:none}' +
-        '.cp-seek-wrap{display:flex;align-items:center;gap:8px;width:100%}' +
-        '.cp-seek{flex:1;accent-color:var(--cp-accent);cursor:pointer;height:4px}' +
-        '.cp-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}' +
-        '.cp-grp{display:flex;align-items:center;gap:4px;position:relative}' +
-        '.cp-btn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}' +
-        '.cp-btn:hover{background:rgba(255,255,255,.2)}' +
-        '.cp-time{font-size:11.5px;color:#e2e8f0;font-variant-numeric:tabular-nums;margin-left:4px}' +
-        '.cp-pop{position:absolute;bottom:40px;right:0;min-width:190px;max-width:260px;max-height:220px;overflow:auto;background:rgba(15,23,42,.96);border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:6px;display:none;flex-direction:column;gap:3px;z-index:10;box-shadow:0 12px 30px rgba(0,0,0,.6)}' +
+        ':host([controls].cp-idle) .cp-bar{opacity:0;transform:translateY(6px);pointer-events:none}' +
+        '.cp-prog{position:relative;height:14px;display:flex;align-items:center;cursor:pointer;touch-action:none}' +
+        '.cp-track{position:relative;width:100%;height:4px;border-radius:999px;background:rgba(255,255,255,.22);overflow:visible;transition:height .14s ease}' +
+        '.cp-prog:hover .cp-track{height:6px}' +
+        '.cp-buf{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:rgba(255,255,255,.34);width:0%}' +
+        '.cp-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--cp-accent);width:0%}' +
+        '.cp-thumb{position:absolute;top:50%;width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--cp-accent);transform:translate(-50%,-50%) scale(.85);box-shadow:0 2px 8px rgba(0,0,0,.6);transition:transform .14s ease;left:0%}' +
+        '.cp-prog:hover .cp-thumb{transform:translate(-50%,-50%) scale(1.12)}' +
+        '.cp-tip{position:absolute;bottom:20px;transform:translateX(-50%);padding:3px 8px;border-radius:6px;background:rgba(15,23,42,.95);border:1px solid rgba(255,255,255,.15);color:#fff;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity .12s ease;white-space:nowrap}' +
+        '.cp-prog:hover .cp-tip.show{opacity:1}' +
+        '.cp-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:nowrap}' +
+        '.cp-grp{display:flex;align-items:center;gap:4px;position:relative;min-width:0}' +
+        '.cp-btn{height:32px;min-width:32px;padding:0 8px;border-radius:9px;border:1px solid transparent;background:transparent;color:#f8fafc;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background .15s ease,border-color .15s ease,transform .12s ease}' +
+        '.cp-btn:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.16)}' +
+        '.cp-btn:active{transform:scale(.94)}' +
+        '.cp-btn svg{width:17px;height:17px;display:block;flex:0 0 auto}' +
+        '.cp-time{font-size:11.5px;font-weight:700;color:#e2e8f0;font-variant-numeric:tabular-nums;margin-left:4px;white-space:nowrap}' +
+        '.cp-pop{position:absolute;bottom:42px;right:0;min-width:205px;max-width:270px;max-height:230px;overflow:auto;background:rgba(12,16,26,.96);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:6px;display:none;flex-direction:column;gap:3px;z-index:12;box-shadow:0 16px 36px rgba(0,0,0,.72)}' +
         '.cp-pop.open{display:flex}' +
-        '.cp-pop button{background:transparent;border:0;color:#e2e8f0;text-align:left;padding:7px 9px;border-radius:7px;font-size:12px;cursor:pointer}' +
+        '.cp-pop button{background:transparent;border:0;color:#e2e8f0;text-align:left;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}' +
         '.cp-pop button:hover{background:rgba(255,255,255,.1)}' +
         '.cp-pop button.act{background:rgba(255,122,0,.22);color:#ffb26b;font-weight:700}' +
+        '@media(max-width:520px){.cp-bar{padding:24px 10px 8px;gap:5px}.cp-btn{height:30px;min-width:28px;padding:0 6px;font-size:11px}.cp-btn .cp-lbl{display:none}}' +
         '</style>' +
         '<video part="video" playsinline preload="auto" fetchpriority="high"></video>' +
         '<div class="cp-spin" part="spinner"><div class="cp-spin-ring"></div></div>' +
         '<div class="cp-bar" part="controls">' +
-          '<div class="cp-seek-wrap" part="progress-container">' +
-            '<input class="cp-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek">' +
+          '<div class="cp-prog" part="progress-container">' +
+            '<div class="cp-track"><div class="cp-buf"></div><div class="cp-fill"></div><div class="cp-thumb"></div></div>' +
+            '<div class="cp-tip">0:00</div>' +
           '</div>' +
           '<div class="cp-row">' +
             '<div class="cp-grp">' +
-              '<button type="button" class="cp-btn cp-play">Play</button>' +
-              '<button type="button" class="cp-btn cp-rw">-10s</button>' +
-              '<button type="button" class="cp-btn cp-fw">+10s</button>' +
+              '<button type="button" class="cp-btn cp-play" title="Play / Pause">' + ICO.play + '</button>' +
+              '<button type="button" class="cp-btn cp-rw" title="Rewind 10s">' + ICO.rw + '</button>' +
+              '<button type="button" class="cp-btn cp-fw" title="Forward 10s">' + ICO.fw + '</button>' +
+              '<button type="button" class="cp-btn cp-vol" title="Mute / Unmute">' + ICO.vol + '</button>' +
               '<span class="cp-time">0:00 / 0:00</span>' +
             '</div>' +
             '<div class="cp-grp">' +
-              '<button type="button" class="cp-btn cp-aud">Audio</button>' +
-              '<button type="button" class="cp-btn cp-sub">Sub</button>' +
-              '<button type="button" class="cp-btn cp-spd">1x</button>' +
-              '<button type="button" class="cp-btn cp-pip">PiP</button>' +
-              '<button type="button" class="cp-btn cp-fs">Full</button>' +
+              '<button type="button" class="cp-btn cp-aud" title="Audio Tracks">' + ICO.audio + '<span class="cp-lbl">Audio</span></button>' +
+              '<button type="button" class="cp-btn cp-sub" title="Subtitles">' + ICO.sub + '<span class="cp-lbl">Sub</span></button>' +
+              '<button type="button" class="cp-btn cp-spd" title="Playback Speed">1x</button>' +
+              '<button type="button" class="cp-btn cp-pip" title="Picture in Picture">' + ICO.pip + '</button>' +
+              '<button type="button" class="cp-btn cp-fs" title="Fullscreen">' + ICO.fs + '</button>' +
               '<div class="cp-pop cp-aud-pop"></div>' +
               '<div class="cp-pop cp-sub-pop"></div>' +
             '</div>' +
@@ -4916,8 +4938,13 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this._video = sr.querySelector('video');
       this._spin = sr.querySelector('.cp-spin');
       this._bar = sr.querySelector('.cp-bar');
-      this._seek = sr.querySelector('.cp-seek');
+      this._prog = sr.querySelector('.cp-prog');
+      this._bufEl = sr.querySelector('.cp-buf');
+      this._fillEl = sr.querySelector('.cp-fill');
+      this._thumbEl = sr.querySelector('.cp-thumb');
+      this._tipEl = sr.querySelector('.cp-tip');
       this._playBtn = sr.querySelector('.cp-play');
+      this._volBtn = sr.querySelector('.cp-vol');
       this._timeEl = sr.querySelector('.cp-time');
       this._audBtn = sr.querySelector('.cp-aud');
       this._subBtn = sr.querySelector('.cp-sub');
@@ -4964,7 +4991,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           if (evt === 'playing' || evt === 'canplay' || evt === 'pause' || evt === 'ended') {
             this._spin.classList.remove('on');
           }
-          if (evt === 'timeupdate' || evt === 'loadedmetadata' || evt === 'durationchange' || evt === 'play' || evt === 'pause') {
+          if (evt === 'timeupdate' || evt === 'progress' || evt === 'loadedmetadata' || evt === 'durationchange' || evt === 'play' || evt === 'pause' || evt === 'volumechange') {
             this._syncBarUI();
           }
           if (evt === 'loadedmetadata') this._syncNativeTracks();
@@ -4989,7 +5016,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         this.classList.remove('cp-idle');
         clearTimeout(this._hideTimer);
         if (!this._video.paused) {
-          this._hideTimer = setTimeout(() => this.classList.add('cp-idle'), 3200);
+          this._hideTimer = setTimeout(() => this.classList.add('cp-idle'), 3000);
         }
       };
       this.addEventListener('pointermove', bumpIdle);
@@ -5000,18 +5027,58 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         if (this.paused) this.play().catch(() => {});
         else this.pause();
       });
+      this._volBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.muted = !this.muted;
+        this._syncBarUI();
+      });
       sr.querySelector('.cp-rw').addEventListener('click', (e) => {
         e.stopPropagation();
-        this.currentTime = Math.max(0, this.currentTime - 10);
+        this.fastSeek(Math.max(0, this.currentTime - 10));
       });
       sr.querySelector('.cp-fw').addEventListener('click', (e) => {
         e.stopPropagation();
-        this.currentTime = this.currentTime + 10;
+        this.fastSeek(this.currentTime + 10);
       });
-      this._seek.addEventListener('input', (e) => {
-        e.stopPropagation();
+
+      const pctFromEvt = (e) => {
+        const r = this._prog.getBoundingClientRect();
+        return Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width)));
+      };
+      let dragging = false;
+      this._prog.addEventListener('pointermove', (e) => {
         const dur = this.duration;
-        if (dur > 0) this.currentTime = (Number(this._seek.value) / 100) * dur;
+        if (dur > 0) {
+          const p = pctFromEvt(e);
+          this._tipEl.textContent = fmtT(p * dur);
+          this._tipEl.style.left = (p * 100) + '%';
+          this._tipEl.classList.add('show');
+          if (dragging) {
+            this._fillEl.style.width = (p * 100) + '%';
+            this._thumbEl.style.left = (p * 100) + '%';
+            this.currentTime = p * dur;
+          }
+        }
+      });
+      this._prog.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        dragging = true;
+        this._prog.setPointerCapture?.(e.pointerId);
+        const dur = this.duration;
+        if (dur > 0) {
+          const p = pctFromEvt(e);
+          this._fillEl.style.width = (p * 100) + '%';
+          this._thumbEl.style.left = (p * 100) + '%';
+          this.currentTime = p * dur;
+        }
+      });
+      this._prog.addEventListener('pointerup', (e) => {
+        dragging = false;
+        this._prog.releasePointerCapture?.(e.pointerId);
+      });
+      this._prog.addEventListener('pointerleave', () => {
+        dragging = false;
+        this._tipEl.classList.remove('show');
       });
 
       const rates = [1, 1.25, 1.5, 2, 0.75];
@@ -5054,10 +5121,18 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     _syncBarUI() {
       const cur = this.currentTime || 0;
       const dur = this.duration || 0;
-      this._playBtn.textContent = this.paused ? 'Play' : 'Pause';
+      this._playBtn.innerHTML = this.paused ? ICO.play : ICO.pause;
+      this._volBtn.innerHTML = (this.muted || this.volume === 0) ? ICO.muted : ICO.vol;
       this._timeEl.textContent = fmtT(cur) + ' / ' + (dur > 0 ? fmtT(dur) : '--:--');
-      if (dur > 0 && document.activeElement !== this._seek) {
-        this._seek.value = String(Math.min(100, Math.max(0, (cur / dur) * 100)));
+      if (dur > 0) {
+        const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+        this._fillEl.style.width = pct + '%';
+        this._thumbEl.style.left = pct + '%';
+        const b = this._video.buffered;
+        if (b && b.length) {
+          const bEnd = (this._remuxMode ? this._remuxOffset : 0) + b.end(b.length - 1);
+          this._bufEl.style.width = Math.min(100, Math.max(0, (bEnd / dur) * 100)) + '%';
+        }
       }
     }
 
@@ -5154,16 +5229,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
             const lang = t.language || '';
             const label = t.label || niceLang(lang) || ('Audio ' + (i + 1));
             return {
-              index: i,
-              id: idx,
-              audio_index: idx,
-              language: lang,
-              lang: lang,
-              title: t.title || '',
-              label: label,
-              codec: t.codec || '',
-              enabled: idx === this._activeAudioIdx,
-              active: idx === this._activeAudioIdx
+              index: i, id: idx, audio_index: idx, language: lang, lang: lang,
+              title: t.title || '', label: label, codec: t.codec || '',
+              enabled: idx === this._activeAudioIdx, active: idx === this._activeAudioIdx
             };
           });
         }
@@ -5174,14 +5242,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
             const lang = t.language || '';
             const label = t.title || niceLang(lang) || ('Subtitle ' + (i + 1));
             return {
-              index: i,
-              id: i,
-              sub_index: i,
-              language: lang,
-              lang: lang,
-              title: t.title || '',
-              label: label,
-              codec: t.codec || '',
+              index: i, id: i, sub_index: i, language: lang, lang: lang,
+              title: t.title || '', label: label, codec: t.codec || '',
               mode: this._activeSubIdx === i ? 'showing' : 'disabled',
               active: this._activeSubIdx === i
             };
@@ -5203,14 +5265,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       const v = this._video;
       if (!this._audioTracks.length && v.audioTracks && v.audioTracks.length) {
         this._audioTracks = Array.from(v.audioTracks).map((t, i) => ({
-          index: i,
-          id: i,
-          language: t.language || '',
-          lang: t.language || '',
+          index: i, id: i, language: t.language || '', lang: t.language || '',
           label: t.label || niceLang(t.language) || ('Audio ' + (i + 1)),
-          codec: '',
-          enabled: !!t.enabled,
-          active: !!t.enabled
+          codec: '', enabled: !!t.enabled, active: !!t.enabled
         }));
         this.dispatchEvent(new Event('trackschange'));
       }
@@ -5220,13 +5277,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
           const tt = v.textTracks[i];
           if (tt.kind && !/subtitles?|captions?/i.test(tt.kind)) continue;
           list.push({
-            index: i,
-            id: i,
-            language: tt.language || '',
-            lang: tt.language || '',
+            index: i, id: i, language: tt.language || '', lang: tt.language || '',
             label: tt.label || niceLang(tt.language) || ('Subtitle ' + (i + 1)),
-            mode: tt.mode,
-            active: tt.mode === 'showing'
+            mode: tt.mode, active: tt.mode === 'showing'
           });
         }
         if (list.length) {
@@ -5242,9 +5295,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       const wasMuted = this._video.muted;
       const vol = this._video.volume;
       const rate = this._video.playbackRate;
-      this._remuxMode = true;
       clearTimeout(this._seekDebounce);
       this._pendingSeekTime = null;
+      this._remuxMode = true;
       this._remuxOffset = ss;
       this._activeAudioIdx = Number(audioIdx) || 0;
       const remuxUrl = (this._baseOrigin || '') + '/remux/' + encodeURIComponent(this._shortCode) +
@@ -5266,9 +5319,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this.dispatchEvent(new CustomEvent('audiotrackchange', { detail: { trackId: this._activeAudioIdx } }));
     }
 
-    getAudioTracks() {
-      return this._audioTracks.map((t) => Object.assign({}, t));
-    }
+    getAudioTracks() { return this._audioTracks.map((t) => Object.assign({}, t)); }
 
     setAudioTrack(id) {
       const idx = Math.max(0, Number(id) || 0);
@@ -5297,9 +5348,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
 
     selectAudioTrack(id) { return this.setAudioTrack(id); }
 
-    getSubtitleTracks() {
-      return this._subTracks.map((t) => Object.assign({}, t));
-    }
+    getSubtitleTracks() { return this._subTracks.map((t) => Object.assign({}, t)); }
 
     setSubtitleTrack(id) {
       const v = this._video;
@@ -5317,11 +5366,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         t.mode = hit ? 'showing' : 'disabled';
         t.active = hit;
       });
-
       const subUrl = this._shortCode
         ? ((this._baseOrigin || '') + '/subtitle/' + encodeURIComponent(this._shortCode) + '?track=' + idx)
         : '';
-
       if (subUrl) {
         Array.from(v.querySelectorAll('track[data-cp-sub]')).forEach((el) => el.remove());
         Array.from(v.textTracks || []).forEach((tt) => { try { tt.mode = 'disabled'; } catch (_) {} });
@@ -5415,7 +5462,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         const wantPlay = !this._video.paused;
         this._seekDebounce = setTimeout(() => {
           this._switchToRemux(this._activeAudioIdx, t, wantPlay);
-        }, 160);
+        }, 120);
       }
     }
     fastSeek(val) {

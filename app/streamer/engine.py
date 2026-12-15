@@ -941,7 +941,7 @@ async def get_streaming_response(
 def _build_ffmpeg_cmd(audio_track: int, force_aac: bool = True, start_time: float = 0.0, input_src: str = "pipe:0") -> list[str]:
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
-        "-fflags", "+genpts+discardcorrupt", "-threads", "0",
+        "-fflags", "+genpts+discardcorrupt+nobuffer", "-probesize", "512k", "-analyzeduration", "1000000", "-threads", "0",
     ]
     if input_src != "pipe:0":
         cmd += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2"]
@@ -958,7 +958,7 @@ def _build_ffmpeg_cmd(audio_track: int, force_aac: bool = True, start_time: floa
         cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-profile:a", "aac_low"]
     else:
         cmd += ["-c:a", "copy"]
-    cmd += ["-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart", "-f", "mp4", "pipe:1"]
+    cmd += ["-flush_packets", "1", "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart", "-f", "mp4", "pipe:1"]
     return cmd
 
 
