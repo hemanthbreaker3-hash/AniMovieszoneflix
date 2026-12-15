@@ -4911,6 +4911,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
       this._seekDebounce = null;
       this._locked = false;
       this._brightness = 1;
+      this._boostVol = 1;
+      this._audioCtx = null;
+      this._gainNode = null;
       this._aspectIdx = 0;
       this._prefs = loadPrefs();
       this._resumeApplied = false;
@@ -5006,7 +5009,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
               '<button type="button" class="cp-btn cp-fw" title="Forward (L)" aria-label="Forward">' + svgSkip('fw', 10) + '</button>' +
               '<div class="cp-vol-wrap">' +
                 '<button type="button" class="cp-btn cp-vol" title="Mute / Unmute (M)" aria-label="Mute or Unmute">' + ICO.vol + '</button>' +
-                '<input type="range" class="cp-vol-slider" min="0" max="1" step="0.05" value="1" aria-label="Volume">' +
+                '<input type="range" class="cp-vol-slider" min="0" max="3" step="0.05" value="1" aria-label="Volume">' +
               '</div>' +
               '<span class="cp-time">0:00 / 0:00</span>' +
             '</div>' +
@@ -5220,6 +5223,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
             this.classList.add('cp-paused');
             this.classList.remove('cp-idle');
             this._emitState();
+          }
+          if ((evt === 'loadedmetadata' || evt === 'durationchange') && !this._remuxMode && Number.isFinite(v.duration) && v.duration > (this._knownDuration || 0)) {
+            this._knownDuration = v.duration;
           }
           if (evt === 'loadedmetadata') {
             this._syncNativeTracks();
@@ -5609,18 +5615,18 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         if (!mode || holdActive) return;
         const rect = this.getBoundingClientRect();
         if (mode === 'vert') {
-          const delta = -dy / Math.max(120, rect.height * 0.65);
+          const delta = (-dy / Math.max(110, rect.height * 0.6)) * 2.2;
           const relX = (startX - rect.left) / Math.max(1, rect.width);
           if (relX < 0.5) {
-            this._brightness = Math.min(1.4, Math.max(0.2, initVal + delta));
+            this._brightness = Math.min(3.0, Math.max(0.2, initVal + delta));
             this._video.style.filter = 'brightness(' + this._brightness.toFixed(2) + ')';
-            const pct = Math.round(((this._brightness - 0.2) / 1.2) * 100);
-            this._showMeter('left', pct, pct + '%');
+            const pct = Math.round(this._brightness * 100);
+            this._showMeter('left', (pct / 300) * 100, pct + '%');
           } else {
             this.muted = false;
-            this.volume = Math.min(1, Math.max(0, initVal + delta));
+            this.volume = Math.min(3.0, Math.max(0, initVal + delta));
             const pct = Math.round(this.volume * 100);
-            this._showMeter('right', pct, pct + '%');
+            this._showMeter('right', (pct / 300) * 100, pct + '%');
             this._scheduleBarSync();
           }
         } else if (mode === 'seek' && this.duration > 0) {
@@ -5688,8 +5694,8 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         if (k === ' ' || k === 'k') { e.preventDefault(); if (this.paused) this.play().catch(() => {}); else this.pause(); }
         else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); this.fastSeek(Math.max(0, this.currentTime - this._prefs.skipSec)); this._showRipple('left', '-' + this._prefs.skipSec + 's'); }
         else if (k === 'arrowright' || k === 'l') { e.preventDefault(); this.fastSeek(this.currentTime + this._prefs.skipSec); this._showRipple('right', '+' + this._prefs.skipSec + 's'); }
-        else if (k === 'arrowup') { e.preventDefault(); this.muted = false; this.volume = Math.min(1, this.volume + 0.05); this._showMeter('right', Math.round(this.volume * 100), Math.round(this.volume * 100) + '%'); }
-        else if (k === 'arrowdown') { e.preventDefault(); this.volume = Math.max(0, this.volume - 0.05); this._showMeter('right', Math.round(this.volume * 100), Math.round(this.volume * 100) + '%'); }
+        else if (k === 'arrowup') { e.preventDefault(); this.muted = false; this.volume = Math.min(3, this.volume + 0.1); const vp = Math.round(this.volume * 100); this._showMeter('right', (vp / 300) * 100, vp + '%'); this._scheduleBarSync(); }
+        else if (k === 'arrowdown') { e.preventDefault(); this.volume = Math.max(0, this.volume - 0.1); const vp = Math.round(this.volume * 100); this._showMeter('right', (vp / 300) * 100, vp + '%'); this._scheduleBarSync(); }
         else if (k === 'm') { e.preventDefault(); this.muted = !this.muted; this._showHud(this.muted ? 'Muted' : 'Unmuted'); }
         else if (k === 'f') { e.preventDefault(); this._fsBtn.click(); }
         else if (k === 'r') { e.preventDefault(); this._rotBtn.click(); }
@@ -5868,6 +5874,21 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         b.onclick = (e) => { e.stopPropagation(); onClick(); this._renderSetPop(); };
         this._setPop.appendChild(b);
       };
+      mkBtn('Volume Boost', Math.round(this.volume * 100) + '%', () => {
+        const cur = Math.round(this.volume * 100);
+        const next = cur < 150 ? 2 : (cur < 250 ? 3 : 1);
+        this.muted = false;
+        this.volume = next;
+        this._scheduleBarSync();
+        this._showHud('Volume: ' + (next * 100) + '%');
+      });
+      mkBtn('Brightness', Math.round(this._brightness * 100) + '%', () => {
+        const opts = [1, 1.5, 2, 3, 0.6];
+        const curIdx = opts.findIndex((x) => Math.abs(x - this._brightness) < 0.15);
+        this._brightness = opts[(curIdx + 1) % opts.length];
+        this._video.style.filter = 'brightness(' + this._brightness.toFixed(2) + ')';
+        this._showHud('Brightness: ' + Math.round(this._brightness * 100) + '%');
+      });
       mkBtn('Seek Interval', this._prefs.skipSec + 's', () => {
         const opts = [5, 10, 15, 30];
         this._prefs.skipSec = opts[(opts.indexOf(this._prefs.skipSec) + 1) % opts.length];
@@ -6035,6 +6056,9 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
 
     _switchToRemux(audioIdx, seekSec, shouldPlay) {
       if (!this._shortCode) return;
+      if (Number.isFinite(this._video.duration) && this._video.duration > (this._knownDuration || 0)) {
+        this._knownDuration = this._video.duration;
+      }
       const ss = Math.max(0, Math.floor(Number(seekSec) || 0));
       const wasMuted = this._video.muted;
       const vol = this._video.volume;
@@ -6203,7 +6227,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
         const wantPlay = !this._video.paused;
         this._seekDebounce = setTimeout(() => {
           this._switchToRemux(this._activeAudioIdx, t, wantPlay);
-        }, 120);
+        }, 60);
       }
     }
     fastSeek(val) {
@@ -6225,8 +6249,38 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     get seeking() { return this._video.seeking; }
     get muted() { return this._video.muted; }
     set muted(v) { this._video.muted = !!v; }
-    get volume() { return this._video.volume; }
-    set volume(v) { this._video.volume = Math.min(1, Math.max(0, Number(v) || 0)); }
+    _ensureAudioGain() {
+      if (this._gainNode) {
+        if (this._audioCtx && this._audioCtx.state === 'suspended') this._audioCtx.resume().catch(() => {});
+        return true;
+      }
+      try {
+        const curSrc = this._video.currentSrc || this._video.src || '';
+        if (curSrc && !curSrc.startsWith('blob:') && new URL(curSrc, location.href).origin !== location.origin) return false;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        this._audioCtx = new AC();
+        const srcNode = this._audioCtx.createMediaElementSource(this._video);
+        this._gainNode = this._audioCtx.createGain();
+        srcNode.connect(this._gainNode);
+        this._gainNode.connect(this._audioCtx.destination);
+        if (this._audioCtx.state === 'suspended') this._audioCtx.resume().catch(() => {});
+        return true;
+      } catch (_) { return false; }
+    }
+    get volume() { return this._boostVol != null ? this._boostVol : this._video.volume; }
+    set volume(v) {
+      const val = Math.min(3, Math.max(0, Number(v) || 0));
+      this._boostVol = val;
+      if (val <= 1) {
+        this._video.volume = val;
+        if (this._gainNode) this._gainNode.gain.value = 1;
+      } else {
+        this._video.volume = 1;
+        if (this._ensureAudioGain() && this._gainNode) this._gainNode.gain.value = val;
+        else this._boostVol = 1;
+      }
+    }
     get playbackRate() { return this._video.playbackRate; }
     set playbackRate(v) { this._video.playbackRate = Number(v) || 1; }
     get buffered() { return this._video.buffered; }
