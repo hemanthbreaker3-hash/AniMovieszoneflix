@@ -550,6 +550,16 @@ async def get_key_page(request: Request, token: str):
         b64 = base64.urlsafe_b64encode(target_with_sa.encode("utf-8")).decode("ascii").rstrip("=")
         if len(b64) <= 60:
             payload = f"p_{b64}"
+        elif len(token) <= 58:
+            payload = f"sa_{token}"
+            try:
+                await db.miniapp_handoffs.insert_one({
+                    "_id": token,
+                    "path": target_with_sa[:512],
+                    "created_at": time.time(),
+                })
+            except Exception:
+                pass
         else:
             code = secrets.token_hex(4)
             try:

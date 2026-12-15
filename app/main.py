@@ -15,7 +15,7 @@ from app.database.connection import (
     db,
 )
 from app.streamer.manager import session_manager
-from app.streamer.engine import get_streaming_response, get_remux_response
+from app.streamer.engine import get_streaming_response, get_remux_response, get_subtitle_response
 from app.streamer.probe import probe_tracks
 from app.bot.main import register_handlers
 from app.admin.routes import router as admin_router
@@ -926,7 +926,7 @@ async def get_tracks(short_code: str):
 
 
 @app.api_route("/remux/{short_code}", methods=["GET", "HEAD"])
-async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int = 1):
+async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int = 1, ss: float = 0.0):
     """Browser-friendly fragmented MP4; AAC by default for universal audio."""
     if (await get_settings()).get("streaming_enabled") is False:
         raise HTTPException(status_code=403, detail="Streaming is currently disabled")
@@ -951,6 +951,8 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
                 filename=file_data.get("filename") or "media.mp4",
                 audio_track=audio,
                 force_aac=bool(aac),
+                start_time=max(0.0, float(ss or 0.0)),
+                local_stream_url=f"http://127.0.0.1:{int(os.environ.get('PORT', '8000') or 8000)}/stream/{short_code}",
                 file_id=file_data.get("file_id"),
                 storage_chat_id=file_data.get("storage_chat_id"),
                 storage_message_id=file_data.get("storage_message_id"),
@@ -961,6 +963,38 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
     except Exception as e:
         logger.error("Remux error: %s", e)
         raise HTTPException(status_code=500, detail="Error starting remux stream")
+
+
+@app.api_route("/subtitle/{short_code}", methods=["GET", "HEAD"])
+async def subtitle_file(request: Request, short_code: str, track: int = 0):
+    """Extract embedded subtitle track as WebVTT for custom-player."""
+    if (await get_settings()).get("streaming_enabled") is False:
+        raise HTTPException(status_code=403, detail="Streaming is currently disabled")
+    file_data = await _get_file_cached(short_code)
+    if not file_data:
+        raise HTTPException(status_code=404, detail="File not found")
+    if track < 0 or track > 64:
+        raise HTTPException(status_code=400, detail="Invalid subtitle track")
+    clients = session_manager.get_all_clients()
+    if not clients and session_manager.bot_client is None:
+        raise HTTPException(status_code=503, detail="Telegram sessions are unavailable")
+    try:
+        return await get_subtitle_response(
+            clients=clients,
+            chat_id=file_data["chat_id"],
+            message_id=file_data["message_id"],
+            file_size=int(file_data.get("file_size") or 0),
+            sub_track=track,
+            file_id=file_data.get("file_id"),
+            storage_chat_id=file_data.get("storage_chat_id"),
+            storage_message_id=file_data.get("storage_message_id"),
+            bot_client=session_manager.bot_client,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Subtitle extract error: %s", e)
+        raise HTTPException(status_code=500, detail="Error extracting subtitle")
 
 
 @app.api_route("/_tgstream/{chat_id}/{message_id}", methods=["GET", "HEAD"])
