@@ -6529,8 +6529,21 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
     get error() { return this._video.error; }
 
     load() { return typeof this._video.load === 'function' ? this._video.load() : undefined; }
-    play() { this._userPaused = false; return this._video.play(); }
-    pause() { this._userPaused = true; return this._video.pause(); }
+    /* MOVI_PLAY_BTN_V158 */
+    play() {
+      this._userPaused = false;
+      const v = this._video;
+      if (v && typeof v.play === 'function') return v.play();
+      if (v && v.player && typeof v.player.play === 'function') return v.player.play();
+      return Promise.resolve();
+    }
+    pause() {
+      this._userPaused = true;
+      const v = this._video;
+      if (v && typeof v.pause === 'function') return v.pause();
+      if (v && v.player && typeof v.player.pause === 'function') return v.player.pause();
+      return undefined;
+    }
     requestPictureInPicture() {
       return this._video.requestPictureInPicture
         ? this._video.requestPictureInPicture()

@@ -1317,40 +1317,28 @@ function bindPlayerEvents(el) {
 })();
 
 const centerPlayBtn = document.getElementById('centerPlayBtn');
+/* MOVI_PLAY_BTN_V158 */
 function togglePlay() {
   if (typeof window.__closeOtherPops === 'function') window.__closeOtherPops();
-  const el = activeEl();
-  const m = getMediaEl();
-  if (!m && !el) return;
-  const isPlaying = !!(wrapper.classList.contains('is-playing') || (m && m.paused === false && !m.ended) || (el && el.paused === false && !el.ended));
+  const mv = (mp && mp._video) || mp;
+  if (!mv) return;
+  const isPlaying = !!(wrapper.classList.contains('is-playing') || (mv.paused === false && !mv.ended));
   if (!isPlaying) {
     forceUnmuteActive();
-    let called = false;
-    if (el && typeof el.play === 'function') {
-      called = true;
-      const p = el.play();
-      if (p && p.catch) p.catch(() => {});
-    } else if (m && typeof m.play === 'function') {
-      called = true;
-      const p = m.play();
-      if (p && p.catch) p.catch(() => {});
-    }
-    if (!called && el && el.shadowRoot) {
-      const btn = el.shadowRoot.querySelector('button[aria-label*="play" i], button[title*="play" i]');
-      if (btn) btn.click();
-    }
-  } else {
-    let paused = false;
     try {
-      if (el && typeof el.pause === 'function') { el.pause(); paused = true; }
-      if (m && m !== el && typeof m.pause === 'function') { m.pause(); paused = true; }
+      if (typeof mv.play === 'function') {
+        const p = mv.play();
+        if (p && p.catch) p.catch(() => {});
+      } else if (mv.player && typeof mv.player.play === 'function') {
+        const p = mv.player.play();
+        if (p && p.catch) p.catch(() => {});
+      }
     } catch (_) {}
-    if (!paused || (el && el.paused === false)) {
-      try {
-        const btn = el && el.shadowRoot && el.shadowRoot.querySelector('button[aria-label*="pause" i], button[title*="pause" i]');
-        if (btn) btn.click();
-      } catch (_) {}
-    }
+  } else {
+    try {
+      if (typeof mv.pause === 'function') mv.pause();
+      else if (mv.player && typeof mv.player.pause === 'function') mv.player.pause();
+    } catch (_) {}
   }
   syncPlayUI();
   setTimeout(syncPlayUI, 80);
@@ -4473,8 +4461,21 @@ function loadScript(src) {
     get error() { return this._video.error; }
 
     load() { return typeof this._video.load === 'function' ? this._video.load() : undefined; }
-    play() { this._userPaused = false; return this._video.play(); }
-    pause() { this._userPaused = true; return this._video.pause(); }
+    /* MOVI_PLAY_BTN_V158 */
+    play() {
+      this._userPaused = false;
+      const v = this._video;
+      if (v && typeof v.play === 'function') return v.play();
+      if (v && v.player && typeof v.player.play === 'function') return v.player.play();
+      return Promise.resolve();
+    }
+    pause() {
+      this._userPaused = true;
+      const v = this._video;
+      if (v && typeof v.pause === 'function') return v.pause();
+      if (v && v.player && typeof v.player.pause === 'function') return v.player.pause();
+      return undefined;
+    }
     requestPictureInPicture() {
       return this._video.requestPictureInPicture
         ? this._video.requestPictureInPicture()
