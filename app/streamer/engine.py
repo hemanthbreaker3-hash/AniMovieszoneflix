@@ -784,7 +784,7 @@ async def media_streamer(
         return
 
     # Fast sustained multi-stream download path: pipeline 4 MiB blocks with bounded lookahead & zero RAM cache bloat
-    if is_download:
+    if is_download or total > 4 * TG_CHUNK:
         first_chunk = start // TG_CHUNK
         last_chunk = end // TG_CHUNK
         BLOCK_CHUNKS = 4
@@ -845,7 +845,7 @@ async def media_streamer(
     total_chunks = last_chunk - first_chunk + 1
     def _target_window() -> int:
         n_pairs = len(_current_pairs())
-        if is_download:
+        if is_download or total > 4 * TG_CHUNK:
             # Multi-connection downloaders open 4+ concurrent Range requests; keep per-stream window bounded to avoid Telegram DC saturation
             return min(total_chunks, max(n_pairs * 4, 6), 32)
         return min(total_chunks, max(n_pairs * 8, 12), MAX_PREFETCH_WINDOW)
@@ -994,7 +994,7 @@ async def get_streaming_response(
     content_length = end - start + 1
     # Streams: no-store so proxies/players do not cache partial ranges incorrectly.
     # Full downloads may be briefly cached.
-    if is_download:
+    if is_download or total > 4 * TG_CHUNK:
         cache_control = "public, max-age=3600, no-transform"
     else:
         cache_control = "no-store, no-transform, must-revalidate"
