@@ -1212,7 +1212,7 @@ function renderBaseLayout({ title = 'AniMovieszoneflix', headExtra = '', content
 
   </style>
   ${headExtra}
-<link rel="modulepreload" href="/static/cxplayer/cx-player.js?v=20261216b">
+<link rel="modulepreload" href="/static/cxplayer/cx-player.js?v=20261216d">
 </head>
 <body>
 <div id="bg-portrait-wrap" aria-hidden="true">
@@ -3642,12 +3642,23 @@ function renderWatchHtml(file, settings, streamBaseUrl, extra = {}) {
 </div>
 <div class="watch-grid">
   <div>
-    ${(watchGroups.length > 1 || (watchGroups[0] && Array.isArray(watchGroups[0].buttons) && watchGroups[0].buttons.length > 1)) ? `<div class="p4u-below-bar">
-      <button type="button" class="p4u-ep-pill" id="prevGroupBtn" disabled>← Previous</button>
-      <button type="button" class="p4u-up-btn" id="pcSwitchBtn" title="Switch Quality / Stream">⇄ Switch (${escapeHtml(curBtnName)})</button>
-      <button type="button" class="p4u-up-btn" id="episodesDrawerBtn">Episodes</button>
-      <button type="button" class="p4u-ep-pill" id="nextGroupBtn" disabled>Next Episode →</button>
-    </div>` : ''}
+    <div class="p4u-below-bar" id="p4uBelowBar">
+      <div class="p4u-ctrl-group">
+        <button type="button" class="p4u-below-btn" id="belowRewBtn" title="Rewind 10s">↺ 10s</button>
+        <button type="button" class="p4u-below-btn is-primary" id="belowPlayBtn" title="Play / Pause">▶ Play</button>
+        <button type="button" class="p4u-below-btn" id="belowFwdBtn" title="Forward 10s">↻ 10s</button>
+        <button type="button" class="p4u-below-btn" id="belowSpeedBtn" title="Playback Speed">⚡ Speed: 1×</button>
+        <button type="button" class="p4u-below-btn" id="belowTracksBtn" title="Audio &amp; Subtitles">🌐 Audio / Sub</button>
+        ${downloadsEnabled ? '<button type="button" class="p4u-below-btn is-dl" id="belowFastDlBtn" title="Fast 6-Connection Download">⬇ Fast Download</button>' : ''}
+        <button type="button" class="p4u-below-btn" id="belowFsBtn" title="Fullscreen">⛶ Fullscreen</button>
+      </div>
+      ${(watchGroups.length > 1 || (watchGroups[0] && Array.isArray(watchGroups[0].buttons) && watchGroups[0].buttons.length > 1)) ? `<div class="p4u-ep-nav-row">
+        <button type="button" class="p4u-ep-pill" id="prevGroupBtn" disabled>← Previous</button>
+        <button type="button" class="p4u-up-btn" id="pcSwitchBtn" title="Switch Quality / Stream">⇄ Switch (${escapeHtml(curBtnName)})</button>
+        <button type="button" class="p4u-up-btn" id="episodesDrawerBtn">▴ Episodes</button>
+        <button type="button" class="p4u-ep-pill" id="nextGroupBtn" disabled>Next Episode →</button>
+      </div>` : ''}
+    </div>
     ${(watchGroups.length > 1 || (watchGroups[0] && Array.isArray(watchGroups[0].buttons) && watchGroups[0].buttons.length > 1)) ? `<div class="watch-side-card side-eps" id="sideEpsCard" style="margin-top:14px"><div class="side-eps-head"><h3>Episodes / Playlist</h3><button type="button" class="side-eps-expand-btn" id="sideEpsExpandBtn">⤢ Expand</button></div><div class="side-season-bar" id="sideSeasonBar"></div><div class="side-ep-tools"><select id="seasonFilter" aria-label="Select season"><option value="all">All Seasons</option></select><input id="episodeSearch" type="search" placeholder="Search EP…"></div><div class="side-ep-list" id="sideEpList"></div><div class="side-ep-count" id="episodeCount"></div></div>` : ''}
     <div class="watch-info-card">
       <h1>${escapeHtml(file.filename || 'Media')}</h1>
@@ -4395,6 +4406,99 @@ topFsBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleFullscre
 document.addEventListener('fullscreenchange', syncFullscreenUI);
 document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
 
+
+// Below-player Quick Controls Dock (v170) - synced with #cxVideo & window.cxPlayer
+(function initBelowControlsDock() {
+  const rewBtn = document.getElementById('belowRewBtn');
+  const playBtn = document.getElementById('belowPlayBtn');
+  const fwdBtn = document.getElementById('belowFwdBtn');
+  const speedBtn = document.getElementById('belowSpeedBtn');
+  const tracksBtn = document.getElementById('belowTracksBtn');
+  const fastDlBtn = document.getElementById('belowFastDlBtn');
+  const fsBtn = document.getElementById('belowFsBtn');
+
+  function getVid() { return document.getElementById('cxVideo'); }
+  function syncBelowPlay() {
+    const v = getVid();
+    if (!playBtn || !v) return;
+    playBtn.textContent = v.paused ? '▶ Play' : '⏸ Pause';
+  }
+  function syncBelowSpeed() {
+    const v = getVid();
+    if (!speedBtn || !v) return;
+    const r = Number(v.playbackRate || 1);
+    speedBtn.textContent = '⚡ Speed: ' + (r === 1 ? '1×' : r + '×');
+  }
+  const vid = getVid();
+  if (vid) {
+    vid.addEventListener('play', syncBelowPlay);
+    vid.addEventListener('pause', syncBelowPlay);
+    vid.addEventListener('ratechange', syncBelowSpeed);
+    vid.addEventListener('loadedmetadata', () => { syncBelowPlay(); syncBelowSpeed(); });
+  }
+  syncBelowPlay();
+  syncBelowSpeed();
+
+  rewBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.cxPlayer && typeof window.cxPlayer.seekBy === 'function') {
+      window.cxPlayer.seekBy(-10);
+    } else {
+      const v = getVid();
+      if (v) v.currentTime = Math.max(0, (v.currentTime || 0) - 10);
+    }
+  });
+  fwdBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.cxPlayer && typeof window.cxPlayer.seekBy === 'function') {
+      window.cxPlayer.seekBy(10);
+    } else {
+      const v = getVid();
+      if (v) v.currentTime = Math.min(v.duration || 1e9, (v.currentTime || 0) + 10);
+    }
+  });
+  playBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const v = getVid();
+    if (!v) return;
+    if (v.paused) {
+      if (window.cxPlayer && typeof window.cxPlayer.play === 'function') window.cxPlayer.play();
+      else v.play().catch(() => {});
+    } else {
+      if (window.cxPlayer && typeof window.cxPlayer.pause === 'function') window.cxPlayer.pause();
+      else v.pause();
+    }
+  });
+  speedBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.cxPlayer && typeof window.cxPlayer.openSpeed === 'function') {
+      window.cxPlayer.openSpeed();
+    } else {
+      const v = getVid();
+      if (!v) return;
+      const speeds = [0.75, 1, 1.25, 1.5, 2];
+      const idx = speeds.indexOf(Number(v.playbackRate || 1));
+      v.playbackRate = speeds[(idx + 1) % speeds.length];
+    }
+  });
+  tracksBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (window.cxPlayer && typeof window.cxPlayer.openTracks === 'function') {
+      window.cxPlayer.openTracks();
+    }
+  });
+  fastDlBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const card = document.getElementById('fastDownloadCard');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (typeof window.fdStart === 'function') window.fdStart();
+  });
+  fsBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (typeof toggleFullscreen === 'function') toggleFullscreen();
+  });
+})();
+
 // Prev / Next Episode
 const prevBtn = document.getElementById('prevGroupBtn');
 const nextBtn = document.getElementById('nextGroupBtn');
@@ -4903,7 +5007,7 @@ window.__bootCxPlayer = async function bootCxPlayer() {
     if (dl && dl !== 'auto') prefLang = langMap[dl] || dl.slice(0, 3);
   } catch (_) {}
   try {
-    const mod = await import('/static/cxplayer/cx-player.js?v=20261216b');
+    const mod = await import('/static/cxplayer/cx-player.js?v=20261216d');
     const mountCxPlayer = mod.mountCxPlayer || mod.default;
     window.cxPlayer = mountCxPlayer(hostEl, {
       video: videoEl,
