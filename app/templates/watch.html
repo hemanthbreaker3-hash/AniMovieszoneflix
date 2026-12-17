@@ -1486,26 +1486,53 @@ function filterButtonsByQualityPref(btns, pref) {
   return matched.length ? matched : indexed;
 }
 function trackMatchesLangPref(tr, prefLang) {
-  const want = String(prefLang || '').trim().toLowerCase();
-  if (!want || want === 'auto') return true;
-  const aliases = {
-    en: ['en', 'eng', 'english'],
-    hi: ['hi', 'hin', 'hindi'],
-    te: ['te', 'tel', 'telugu'],
-    ta: ['ta', 'tam', 'tamil'],
-    ml: ['ml', 'mal', 'malayalam'],
-    kn: ['kn', 'kan', 'kannada'],
-    ja: ['ja', 'jp', 'jpn', 'japanese', 'jap'],
-    ko: ['ko', 'kor', 'korean'],
-    bn: ['bn', 'ben', 'bengali', 'bangla'],
-    mr: ['mr', 'mar', 'marathi'],
-    es: ['es', 'spa', 'spanish'],
-    fr: ['fr', 'fre', 'fra', 'french'],
-    de: ['de', 'ger', 'deu', 'german'],
-    zh: ['zh', 'chi', 'zho', 'chinese', 'mandarin']
-  };
-  const keys = aliases[want] || [want];
-  const hay = [tr && tr.lang, tr && tr.language, tr && tr.label, tr && tr.title]
+  const rawWant = String(prefLang || '').trim().toLowerCase();
+  if (!rawWant || rawWant === 'auto') return true;
+  const wantBase = rawWant.split(/[-_\s]/)[0];
+  const groups = [
+    ['en', 'eng', 'english'],
+    ['hi', 'hin', 'hindi'],
+    ['te', 'tel', 'telugu'],
+    ['ta', 'tam', 'tamil'],
+    ['ml', 'mal', 'malayalam'],
+    ['kn', 'kan', 'kannada'],
+    ['bn', 'ben', 'bengali', 'bangla'],
+    ['mr', 'mar', 'marathi'],
+    ['gu', 'guj', 'gujarati'],
+    ['pa', 'pan', 'pun', 'punjabi'],
+    ['or', 'ori', 'ory', 'odia', 'oriya'],
+    ['ur', 'urd', 'urdu'],
+    ['as', 'asm', 'assamese'],
+    ['bho', 'bhojpuri'],
+    ['ja', 'jp', 'jpn', 'japanese', 'jap'],
+    ['ko', 'kor', 'korean'],
+    ['es', 'spa', 'spanish'],
+    ['fr', 'fre', 'fra', 'french'],
+    ['de', 'ger', 'deu', 'german'],
+    ['it', 'ita', 'italian'],
+    ['pt', 'por', 'portuguese'],
+    ['ru', 'rus', 'russian'],
+    ['ar', 'ara', 'arabic'],
+    ['id', 'ind', 'indonesian'],
+    ['th', 'tha', 'thai'],
+    ['vi', 'vie', 'vietnamese'],
+    ['zh', 'chi', 'zho', 'chinese', 'mandarin']
+  ];
+  let keys = [rawWant];
+  for (const g of groups) {
+    if (g.includes(rawWant) || g.includes(wantBase)) {
+      keys = g;
+      break;
+    }
+  }
+  const rawCodes = [tr && tr.lang, tr && tr.language]
+    .filter(Boolean)
+    .map(c => String(c).trim().toLowerCase());
+  for (const code of rawCodes) {
+    const base = code.split(/[-_\s]/)[0];
+    if (keys.includes(code) || keys.includes(base)) return true;
+  }
+  const hay = [tr && tr.lang, tr && tr.language, tr && tr.label, tr && tr.title, tr && tr.name]
     .filter(Boolean).join(' ').toLowerCase();
   if (!hay) return false;
   return keys.some(k => new RegExp('(^|[^a-z])' + k + '([^a-z]|$)', 'i').test(hay));
@@ -6301,15 +6328,47 @@ window.__bootMoviPlayer();
     return null;
   }
 
-  function selectMoviAudioTrack(trackId) {
+  let _userPickedAudio = false;
+  function resolveExactMoviAudioTrack(trackId) {
+    const list = getMoviAudioTracks();
+    if (!list.length) return null;
+    let found = list.find(t => t && t.id === trackId);
+    if (!found) found = list.find(t => t && t.id !== undefined && String(t.id) === String(trackId));
+    if (!found) found = list.find(t => t && t.index !== undefined && String(t.index) === String(trackId));
+    return found || null;
+  }
+
+  function selectMoviAudioTrack(trackId, isUserChoice) {
     const mpEl = getMp();
     const core = getMoviPlayerCore();
-    try {
-      if (core && typeof core.selectAudioTrack === 'function') return core.selectAudioTrack(trackId);
-      if (mpEl && typeof mpEl.selectAudioTrack === 'function') return mpEl.selectAudioTrack(trackId);
-      if (core && core.trackManager && typeof core.trackManager.selectAudioTrack === 'function') return core.trackManager.selectAudioTrack(trackId);
-    } catch (_) {}
-    return false;
+    const matched = resolveExactMoviAudioTrack(trackId);
+    const exactId = (matched && matched.id !== undefined) ? matched.id : trackId;
+    if (isUserChoice) _userPickedAudio = true;
+    const invoke = () => {
+      let ok = false;
+      try {
+        if (core && typeof core.selectAudioTrack === 'function') ok = core.selectAudioTrack(exactId) !== false;
+        else if (core && core.trackManager && typeof core.trackManager.selectAudioTrack === 'function') ok = core.trackManager.selectAudioTrack(exactId) !== false;
+        else if (mpEl && typeof mpEl.selectAudioTrack === 'function') ok = mpEl.selectAudioTrack(exactId) !== false;
+      } catch (_) {}
+      return ok;
+    };
+    const ok = invoke();
+    // Verify the active track actually changed; retry once if movi-player was busy initializing
+    const verify = () => {
+      const active = getMoviActiveAudioTrack();
+      if (!active || String(active.id) !== String(exactId)) {
+        invoke();
+      }
+      syncTrackButtonBadges();
+      if (audioPop && audioPop.classList.contains('open')) renderAudioMenu();
+    };
+    setTimeout(verify, 180);
+    setTimeout(verify, 500);
+    if (isUserChoice && matched && typeof showToast === 'function') {
+      showToast('Audio: ' + labelForTrack(matched, 0, 'audio'));
+    }
+    return ok;
   }
 
   function getMoviSubtitleTracks() {
@@ -6368,23 +6427,50 @@ window.__bootMoviPlayer();
   }
 
   let _autoPrefAppliedForSrc = '';
-  function applyPreferredAudioOnMovi() {
+  let _autoPrefAppliedLang = '';
+  function getStrictPrefLang() {
+    try {
+      const cp = JSON.parse(localStorage.getItem('cp_prefs_v1') || '{}');
+      if (cp && cp.defaultLang && String(cp.defaultLang).toLowerCase() !== 'auto') {
+        return String(cp.defaultLang).trim().toLowerCase();
+      }
+    } catch (_) {}
+    if (typeof getAppDefaultLang === 'function') {
+      const l = String(getAppDefaultLang() || '').trim().toLowerCase();
+      if (l && l !== 'auto') return l;
+    }
+    return 'auto';
+  }
+  function getStrictPrefMatches(tracks) {
+    const pref = getStrictPrefLang();
+    if (!pref || pref === 'auto' || !Array.isArray(tracks) || !tracks.length) return [];
+    if (typeof filterAudioTracksByPref === 'function') {
+      const res = filterAudioTracksByPref(tracks, pref);
+      // Only treat as strict match if filter actually narrowed or all matched the pref
+      if (res && res.length && typeof trackMatchesLangPref === 'function' && res.every(t => trackMatchesLangPref(t, pref))) {
+        return res;
+      }
+    }
+    return [];
+  }
+  function applyPreferredAudioOnMovi(force) {
+    if (_userPickedAudio && !force) return;
     const mpEl = getMp();
     const src = (mpEl && mpEl.src) || '';
-    if (!src || _autoPrefAppliedForSrc === src) return;
+    const pref = getStrictPrefLang();
+    if (!src) return;
+    if (!force && _autoPrefAppliedForSrc === src && _autoPrefAppliedLang === pref) return;
     const tracks = getMoviAudioTracks();
     if (!tracks.length) return;
     _autoPrefAppliedForSrc = src;
-    if (typeof filterAudioTracksByPref === 'function' && typeof getAppDefaultLang === 'function') {
-      const pref = getAppDefaultLang();
-      if (pref && pref !== 'auto') {
-        const filtered = filterAudioTracksByPref(tracks, pref);
-        if (filtered && filtered.length) {
-          const targetId = filtered[0].id;
-          const active = getMoviActiveAudioTrack();
-          if (targetId !== undefined && (!active || active.id !== targetId)) {
-            selectMoviAudioTrack(targetId);
-          }
+    _autoPrefAppliedLang = pref;
+    if (pref && pref !== 'auto') {
+      const matched = getStrictPrefMatches(tracks);
+      if (matched.length) {
+        const targetId = matched[0].id;
+        const active = getMoviActiveAudioTrack();
+        if (targetId !== undefined && (!active || String(active.id) !== String(targetId))) {
+          selectMoviAudioTrack(targetId, false);
         }
       }
     }
@@ -6413,7 +6499,7 @@ window.__bootMoviPlayer();
     if (!audioList) return;
     const tracks = getMoviAudioTracks();
     if (!tracks.length) {
-      audioList.innerHTML = '<div class="v175-pop-empty">Waiting for Movi Player to load audio tracks…</div>';
+      audioList.innerHTML = '<div class="v175-pop-empty">Waiting for AniMovieszoneflix Player to load audio tracks…</div>';
       return;
     }
     renderAudioItems(tracks);
@@ -6421,12 +6507,9 @@ window.__bootMoviPlayer();
 
   function renderAudioItems(rawTracks) {
     let tracks = rawTracks.slice();
-    if (typeof filterAudioTracksByPref === 'function' && typeof getAppDefaultLang === 'function') {
-      const pref = getAppDefaultLang();
-      if (pref && pref !== 'auto') {
-        const filtered = filterAudioTracksByPref(tracks, pref);
-        if (filtered && filtered.length) tracks = filtered;
-      }
+    const strictMatched = getStrictPrefMatches(tracks);
+    if (strictMatched.length) {
+      tracks = strictMatched;
     }
     audioList.innerHTML = '';
     const activeTrack = getMoviActiveAudioTrack();
@@ -6439,7 +6522,7 @@ window.__bootMoviPlayer();
       b.innerHTML = '<span>' + labelForTrack(t, i, 'audio') + '</span>' + (active ? '<span>✓</span>' : '');
       b.onclick = (e) => {
         e.stopPropagation();
-        selectMoviAudioTrack(trackId);
+        selectMoviAudioTrack(trackId, true);
         setTimeout(() => { syncTrackButtonBadges(); renderAudioMenu(); }, 80);
         closeAllV175Pops(null);
       };
@@ -6724,6 +6807,16 @@ window.__bootMoviPlayer();
   };
   setTimeout(bindMoviTrackEvents, 300);
   setTimeout(bindMoviTrackEvents, 1500);
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'cp_prefs_v1' || e.key === 'ddstream:pref_quality') {
+      _userPickedAudio = false;
+      _autoPrefAppliedForSrc = '';
+      _autoPrefAppliedLang = '';
+      applyPreferredAudioOnMovi(true);
+      syncQualityLabels();
+      if (audioPop?.classList.contains('open')) renderAudioMenu();
+    }
+  });
 })();
 </script>
 
