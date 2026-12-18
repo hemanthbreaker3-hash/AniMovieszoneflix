@@ -364,6 +364,23 @@ def parse_caption_media_info(caption: str) -> Optional[dict[str, Any]]:
     }
 
 
+
+REQUIRED_AUTOUPDATE_QUALITIES = ("480p", "720p", "1080p")
+
+
+def has_all_autoupdate_qualities(buttons: list[dict[str, Any]]) -> bool:
+    """Return True when a group contains all three required qualities: 480p, 720p, and 1080p."""
+    found = set()
+    for b in (buttons or []):
+        if not isinstance(b, dict):
+            continue
+        nm = str(b.get("name") or b.get("text") or "").strip().lower()
+        for q in REQUIRED_AUTOUPDATE_QUALITIES:
+            if re.search(rf"(?<![0-9]){re.escape(q)}(?![0-9a-z])", nm):
+                found.add(q)
+    return all(q in found for q in REQUIRED_AUTOUPDATE_QUALITIES)
+
+
 def _quality_sort_key(btn: dict[str, Any]) -> tuple[int, str]:
     nm = str(btn.get("name") or "").strip().lower()
     for q, rank in _QUALITY_ORDER.items():
@@ -533,7 +550,8 @@ async def _render_menu_text(db) -> str:
         f"• <b>Monitored Channels:</b> <code>{ch_on}</code> active / <code>{ch_all}</code> total\n"
         f"• <b>Manual Rules (Unlimited):</b> <code>{rule_on}</code> active / <code>{rule_all}</code> total\n\n"
         "Use <b>Add Channel</b> to monitor unlimited channels.\n"
-        "Use <b>Manual</b> to add 1 or bulk-paste unlimited pages (caption-only detection)."
+        "Use <b>Manual</b> to add 1 or bulk-paste unlimited pages (caption-only detection).\n"
+        "Auto-posts to /autoubdate channels automatically once <b>480p, 720p &amp; 1080p</b> are added."
     )
 
 
@@ -825,6 +843,41 @@ async def _process_channel_media(
                 {"$inc": {"added_count": 1}, "$set": {"last_match": f"{group_key} {quality}", "last_event_at": now_dt}},
             )
             logger.info("automation: added %s -> %s %s (%s)", slug, group_key, quality, watch_url)
+
+            # Once 480p, 720p, and 1080p are all present for this episode group,
+            # automatically broadcast to configured /autoubdate channels (once per episode).
+            if has_all_autoupdate_qualities(target_group.get("buttons") or []):
+                claim = await db.automation_rules.update_one(
+                    {"_id": rule["_id"], "announced_groups": {"$ne": group_key}},
+                    {"$addToSet": {"announced_groups": group_key}},
+                )
+                if getattr(claim, "modified_count", 0) > 0:
+                    try:
+                        from app.utils.autoupdate import broadcast_autoupdate
+                        updated_page = await db.catalog_pages.find_one({"slug": slug})
+                        sent = await broadcast_autoupdate(updated_page, client=client, new_groups=[target_group])
+                        if sent and sent > 0:
+                            logger.info("automation: auto-updated %s %s to %d channel(s)", slug, group_key, sent)
+                            await _notify_admins(
+                                client,
+                                admin_ids,
+                                f"📢 <b>Auto-Update Sent</b>\n"
+                                f"• <b>Title:</b> {html.escape(str(rule.get('name') or slug))}\n"
+                                f"• <b>Episode:</b> <code>{group_key}</code> (480p / 720p / 1080p)\n"
+                                f"• <b>Channels Posted:</b> <code>{sent}</code>",
+                            )
+                        else:
+                            # Release claim if nothing was sent (e.g. /autoubdate disabled or no channels yet)
+                            await db.automation_rules.update_one(
+                                {"_id": rule["_id"]},
+                                {"$pull": {"announced_groups": group_key}},
+                            )
+                    except Exception as _au_exc:
+                        logger.warning("automation: auto-update broadcast failed for %s %s: %s", slug, group_key, _au_exc)
+                        await db.automation_rules.update_one(
+                            {"_id": rule["_id"]},
+                            {"$pull": {"announced_groups": group_key}},
+                        )
     except Exception as exc:
         logger.exception("automation: error processing channel message: %s", exc)
 
