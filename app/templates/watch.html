@@ -1677,7 +1677,7 @@
       <img id="p4uFramePreview" class="p4u-frame-preview" src="{{ _bg or '/static/images/poster.jpg' }}" alt="" aria-hidden="true">
 
       <movi-player id="moviPlayer" {% if _bg %}poster="{{ _bg }}"{% endif %} autoplay fastseek stablevolume buffersize="64" playsinline webkit-playsinline x5-playsinline preload="auto" fetchpriority="high" sw="auto" theme="dark" themecolor="#ff7a00" tabindex="0"></movi-player>
-      <video id="nativeVideo" class="v206-native-video" playsinline webkit-playsinline x5-playsinline preload="auto" crossorigin="anonymous" tabindex="0"></video>
+      <video id="nativeVideo" class="v206-native-video" playsinline webkit-playsinline x5-playsinline preload="auto" tabindex="0"></video>
       <div class="v205-buf-pill" id="v205BufPill" role="status" aria-live="polite"><span class="v205-buf-dot"></span><span id="v205BufText">Buffering…</span></div>
 <!-- v171: Custom spinner removed; Movi Player handles playback natively -->
 
@@ -2287,7 +2287,11 @@ function goToGroupButton(gi, bi) {
 
   const label = [g.name, btn.name].filter(Boolean).join(' · ') || 'Source';
   if (typeof window.__saveRecentWatched === 'function') window.__saveRecentWatched();
-  loadStreamOnActive(STREAM_URL, resumePos, 'Switched to ' + label);
+  if (typeof window.__v206OnSourceSwitch === 'function') {
+    window.__v206OnSourceSwitch(SHORT_CODE, resumePos, 'Switched to ' + label);
+  } else {
+    loadStreamOnActive(STREAM_URL, resumePos, 'Switched to ' + label);
+  }
 }
 
 function forceUnmuteActive() {
@@ -6067,10 +6071,12 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     mp.addEventListener('timeupdate', () => { if (!gotMeta && Number(mp.currentTime || 0) > 0.05) onReady(); });
     let initialSrc = STREAM_URL;
 
-    /* MOVI_V157 */
+    /* MOVI_V157 / V206_GUARD */
+    if (typeof window.__isNativeSingleMode === 'function' && window.__isNativeSingleMode()) return;
     if (mp.src !== initialSrc) mp.src = initialSrc;
     if (typeof mp.load === 'function') { try { mp.load(); } catch (_) {} }
     setTimeout(() => {
+      if (typeof window.__isNativeSingleMode === 'function' && window.__isNativeSingleMode()) return;
       if (!gotMeta) {
         syncPlayUI();
         showToast('Still buffering stream…');
@@ -7167,8 +7173,11 @@ window.__bootMoviPlayer();
   function syncProgress() {
     const mpEl = getMp();
     const m = getInnerMedia();
-    const cur = Number((mpEl && mpEl.currentTime) || (m && m.currentTime) || 0);
-    const dur = Number((mpEl && mpEl.duration) || (m && m.duration) || 0);
+    const rawCur = Number((mpEl && mpEl.currentTime) || (m && m.currentTime) || 0);
+    const remuxOff = (String((mpEl && mpEl.src) || '').includes('/remux/')) ? Number(window.__v206RemuxOffset || 0) : 0;
+    const cur = rawCur + remuxOff;
+    const rawDur = Number((mpEl && mpEl.duration) || (m && m.duration) || 0);
+    const dur = (isFinite(rawDur) && rawDur > 0) ? (remuxOff > 0 && rawDur < remuxOff + 5 ? rawDur + remuxOff : rawDur) : (Number(window.__v206KnownDuration || 0) || 0);
     if (isFinite(dur) && dur > 0) lastDuration = dur;
     const total = lastDuration || 0;
     if (timeEl) timeEl.textContent = fmtTime(cur) + ' / ' + fmtTime(total);
@@ -7192,6 +7201,17 @@ window.__bootMoviPlayer();
     const mpEl = getMp();
     if (!mpEl || !isFinite(target)) return;
     target = Math.max(0, lastDuration ? Math.min(lastDuration, target) : target);
+    const curSrcStr = String((mpEl && mpEl.src) || '');
+    if (curSrcStr.includes('/remux/') && typeof window.__v206RemuxSeek === 'function') {
+      const handled = window.__v206RemuxSeek(target);
+      if (handled) {
+        const pctR = lastDuration > 0 ? Math.max(0, Math.min(100, (target / lastDuration) * 100)) : 0;
+        if (seekFill) seekFill.style.width = pctR + '%';
+        if (seekThumb) seekThumb.style.left = pctR + '%';
+        if (timeEl) timeEl.textContent = fmtTime(target) + ' / ' + fmtTime(lastDuration);
+        return;
+      }
+    }
     try {
       if (typeof mpEl.seek === 'function') mpEl.seek(target);
       else mpEl.currentTime = target;
@@ -8027,7 +8047,11 @@ window.__bootMoviPlayer();
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
       if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+        // Never connect createMediaElementSource while AudioContext is suspended (silences native <video> audio!)
+        if (!sourceNode || connectedMediaEl !== media) return false;
+      }
       if (sourceNode && connectedMediaEl === media) return true;
       if (sourceNode) {
         try { sourceNode.disconnect(); } catch (_) {}
@@ -8587,10 +8611,12 @@ window.__bootMoviPlayer();
   const bufText = document.getElementById('v205BufText');
   if (!stage || !moviEl || !nativeEl) return;
 
-  const code = (typeof SHORT_CODE !== 'undefined' && SHORT_CODE) ? SHORT_CODE : '';
-  const origin = (typeof PLAY_ORIGIN !== 'undefined' && PLAY_ORIGIN) ? PLAY_ORIGIN : window.location.origin;
-  const streamUrl = code ? (origin + '/stream/' + encodeURIComponent(code)) : '';
-  if (!streamUrl) return;
+  const getCode = () => (typeof SHORT_CODE !== 'undefined' && SHORT_CODE) ? String(SHORT_CODE) : '';
+  const getOrigin = () => (typeof PLAY_ORIGIN !== 'undefined' && PLAY_ORIGIN) ? PLAY_ORIGIN : window.location.origin;
+  const getStreamUrl = (c) => {
+    const sc = c || getCode();
+    return sc ? (getOrigin() + '/stream/' + encodeURIComponent(sc)) : '';
+  };
 
   const LANG_NAMES = {
     te:'Telugu', tel:'Telugu', ta:'Tamil', tam:'Tamil', hi:'Hindi', hin:'Hindi',
@@ -8607,8 +8633,8 @@ window.__bootMoviPlayer();
     } catch (_) { return ''; }
   }
 
-  function hasMultiAudioHint() {
-    const text = (String(FILE_NAME || '') + ' ' + getActiveButtonLabel()).toLowerCase();
+  function hasMultiAudioHint(extraText) {
+    const text = (String(extraText || FILE_NAME || '') + ' ' + getActiveButtonLabel()).toLowerCase();
     return /\b(dual|multi|2\s*aud|3\s*aud|4\s*aud|all\s*lang|tel\s*\+\s*hin|hin\s*\+\s*tel|hin\s*\+\s*eng|eng\s*\+\s*hin|tam\s*\+\s*tel|tel\s*\+\s*tam|hin\s*\+\s*tam|jpn\s*\+\s*eng|eng\s*\+\s*jpn|sub\s*\+\s*dub|dub\s*\+\s*sub)\b/.test(text);
   }
 
@@ -8642,7 +8668,6 @@ window.__bootMoviPlayer();
   let nativeActive = false;
   let usedRemuxInNative = false;
   let fellBackToMovi = false;
-  let resumeApplied = false;
   let lastSaveAt = 0;
   let nativeStarted = false;
   let nativeWatchdog = null;
@@ -8655,10 +8680,12 @@ window.__bootMoviPlayer();
     if (bufPill) bufPill.classList.remove('on');
   }
 
-  function getSavedResumeSec() {
+  function getSavedResumeSec(sc) {
+    const c = sc || getCode();
+    if (!c) return 0;
     try {
-      const p1 = Number(localStorage.getItem('ddstream:pos:' + code) || 0);
-      const p2 = Number(localStorage.getItem('cp_res_' + code) || 0);
+      const p1 = Number(localStorage.getItem('ddstream:pos:' + c) || 0);
+      const p2 = Number(localStorage.getItem('cp_res_' + c) || 0);
       return Math.max(isFinite(p1) ? p1 : 0, isFinite(p2) ? p2 : 0);
     } catch (_) { return 0; }
   }
@@ -8671,18 +8698,22 @@ window.__bootMoviPlayer();
     } catch (_) {}
   }
 
-  function activateNativeMode(startSec, preferRemux, trackObj) {
-    if (fellBackToMovi) return;
+  function activateNativeMode(startSec, preferRemux, trackObj, scOverride) {
+    const sc = scOverride || getCode();
+    const sUrl = getStreamUrl(sc);
+    if (!sUrl) return;
+    fellBackToMovi = false;
     nativeActive = true;
     stage.classList.add('v206-native-mode');
     window.__v206NativeTrackInfo = formatTrackMeta(trackObj);
     unloadMoviCompletely();
 
-    const seekTarget = (typeof startSec === 'number' && startSec > 1) ? startSec : getSavedResumeSec();
+    const seekTarget = (typeof startSec === 'number' && startSec > 1) ? startSec : getSavedResumeSec(sc);
     const url = preferRemux
-      ? (origin + '/remux/' + encodeURIComponent(code) + '?audio=0&aac=1' + (seekTarget > 1.5 ? ('&ss=' + Math.floor(seekTarget)) : ''))
-      : streamUrl;
+      ? (getOrigin() + '/remux/' + encodeURIComponent(sc) + '?audio=0&aac=1' + (seekTarget > 1.5 ? ('&ss=' + Math.floor(seekTarget)) : ''))
+      : sUrl;
     usedRemuxInNative = !!preferRemux;
+    window.__v206RemuxOffset = preferRemux ? (seekTarget > 1.5 ? Math.floor(seekTarget) : 0) : 0;
     nativeStarted = false;
 
     try {
@@ -8690,28 +8721,30 @@ window.__bootMoviPlayer();
       if (!nativeEl.volume || nativeEl.volume <= 0) nativeEl.volume = 1;
       nativeEl.src = url;
       nativeEl.load();
-      if (!preferRemux && seekTarget > 5 && !resumeApplied) {
-        resumeApplied = true;
+      if (!preferRemux && seekTarget > 5) {
         nativeEl.addEventListener('loadedmetadata', () => {
           try {
             const dur = Number(nativeEl.duration || 0);
-            if (!dur || seekTarget < dur - 12) {
-              nativeEl.currentTime = seekTarget;
-            }
+            if (!dur || seekTarget < dur - 12) nativeEl.currentTime = seekTarget;
           } catch (_) {}
         }, { once: true });
       }
       const p = nativeEl.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          // If autoplay with sound is blocked by mobile browser policy, start muted and show unmute pill
           try {
             nativeEl.muted = true;
+            armOneTapAutoUnmute();
             nativeEl.play().catch(() => {});
             const pill = document.getElementById('p4uUnmutePill');
             if (pill) {
-              pill.style.display = 'inline-flex';
-              pill.onclick = () => { nativeEl.muted = false; nativeEl.volume = 1; pill.style.display = 'none'; };
+              pill.classList.add('open');
+              pill.onclick = (ev) => {
+                ev.stopPropagation();
+                nativeEl.muted = false;
+                nativeEl.volume = 1;
+                pill.classList.remove('open');
+              };
             }
           } catch (_) {}
         });
@@ -8731,9 +8764,14 @@ window.__bootMoviPlayer();
 
   function switchNativeToRemux(reason) {
     if (!nativeActive || usedRemuxInNative) return;
+    const sc = getCode();
+    if (!sc) return;
+    clearSilentCheck();
     usedRemuxInNative = true;
     const curT = Number(nativeEl.currentTime || 0);
-    const remuxUrl = origin + '/remux/' + encodeURIComponent(code) + '?audio=0&aac=1' + (curT > 1.5 ? ('&ss=' + Math.floor(curT)) : '');
+    const startSec = curT > 1.5 ? Math.floor(curT) : 0;
+    window.__v206RemuxOffset = startSec;
+    const remuxUrl = getOrigin() + '/remux/' + encodeURIComponent(sc) + '?audio=0&aac=1' + (startSec > 0 ? ('&ss=' + startSec) : '');
     showBuf('Optimizing…');
     try {
       nativeEl.src = remuxUrl;
@@ -8743,8 +8781,10 @@ window.__bootMoviPlayer();
     if (reason && typeof showToast === 'function') showToast(reason);
   }
 
-  function handoffToMovi(startSec, reason) {
-    if (fellBackToMovi) return;
+  function handoffToMovi(startSec, reason, scOverride) {
+    const sc = scOverride || getCode();
+    const sUrl = getStreamUrl(sc);
+    if (!sUrl) return;
     fellBackToMovi = true;
     nativeActive = false;
     clearTimeout(nativeWatchdog);
@@ -8756,7 +8796,7 @@ window.__bootMoviPlayer();
     } catch (_) {}
     stage.classList.remove('v206-native-mode');
     try {
-      moviEl.src = streamUrl;
+      moviEl.src = sUrl;
       if (typeof moviEl.load === 'function') moviEl.load();
       if (startSec > 1.5) {
         moviEl.addEventListener('loadedmetadata', () => {
@@ -8768,11 +8808,131 @@ window.__bootMoviPlayer();
     if (reason && typeof showToast === 'function') showToast(reason);
   }
 
+  function probeAndRoute(sc) {
+    if (!sc || IS_EXT_MEDIA) return;
+    fetch('/probe/' + encodeURIComponent(sc))
+      .then(r => r.ok ? r.json() : null)
+      .then(info => {
+        if (!info || !Array.isArray(info.audio_tracks) || !nativeActive || getCode() !== sc) return;
+        if (info.audio_tracks.length > 1) {
+          handoffToMovi(Number(nativeEl.currentTime || 0), 'Multi-audio detected — loading track selector…', sc);
+        } else if (info.audio_tracks.length === 1) {
+          const tr0 = info.audio_tracks[0];
+          window.__v206NativeTrackInfo = formatTrackMeta(tr0);
+          if (!usedRemuxInNative && (isBrowserUnsupportedCodec(tr0.codec) || (isMkvFile() && isMp3Codec(tr0.codec)))) {
+            switchNativeToRemux();
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  // Handle in-page episode / quality switches seamlessly
+  window.__v206OnSourceSwitch = function(newCode, resumePos, toastMsg) {
+    const sc = String(newCode || getCode());
+    if (!sc) return;
+    clearTimeout(nativeWatchdog);
+    if (!hasMultiAudioHint(getActiveButtonLabel())) {
+      activateNativeMode(Number(resumePos) || 0, false, null, sc);
+      probeAndRoute(sc);
+      if (toastMsg && typeof showToast === 'function') showToast(toastMsg);
+    } else {
+      handoffToMovi(Number(resumePos) || 0, toastMsg, sc);
+    }
+  };
+
+  let silentCheckTimer = null;
+  let silentStartTime = 0;
+  let autoMutedByPolicy = false;
+  window.__v206RemuxOffset = 0;
+  window.__v206KnownDuration = 0;
+
+  function clearSilentCheck() {
+    clearTimeout(silentCheckTimer);
+    silentCheckTimer = null;
+  }
+
+  function armOneTapAutoUnmute() {
+    autoMutedByPolicy = true;
+    const unmuteNow = () => {
+      if (!autoMutedByPolicy) return;
+      autoMutedByPolicy = false;
+      try {
+        nativeEl.muted = false;
+        if (!nativeEl.volume || nativeEl.volume <= 0) nativeEl.volume = 1;
+        const pill = document.getElementById('p4uUnmutePill');
+        if (pill) pill.classList.remove('open');
+      } catch (_) {}
+    };
+    document.addEventListener('pointerdown', unmuteNow, { once: true, capture: true });
+    document.addEventListener('keydown', unmuteNow, { once: true, capture: true });
+  }
+
+  function scheduleSilentAudioAudit() {
+    clearSilentCheck();
+    if (!nativeActive || usedRemuxInNative) return;
+    silentStartTime = Number(nativeEl.currentTime || 0);
+    silentCheckTimer = setTimeout(() => {
+      if (!nativeActive || usedRemuxInNative || nativeEl.paused || nativeEl.ended) return;
+      const advanced = Number(nativeEl.currentTime || 0) - silentStartTime;
+      if (advanced < 1.1) {
+        // Video hasn't advanced enough yet; re-check shortly
+        scheduleSilentAudioAudit();
+        return;
+      }
+      // Detect browser silent audio drop (common on MKV with MP3/AC3/EAC3/DTS in Chrome/Android)
+      let noAudioDecoded = false;
+      if (typeof nativeEl.webkitAudioDecodedByteCount === 'number' && nativeEl.webkitAudioDecodedByteCount === 0) {
+        noAudioDecoded = true;
+      } else if (typeof nativeEl.mozHasAudio === 'boolean' && nativeEl.mozHasAudio === false) {
+        noAudioDecoded = true;
+      } else if (nativeEl.audioTracks && nativeEl.audioTracks.length === 0) {
+        noAudioDecoded = true;
+      }
+      if (noAudioDecoded) {
+        switchNativeToRemux('Syncing audio track (AAC)…');
+      }
+    }, 1800);
+  }
+
+  window.__v206RemuxSeek = function(targetSec) {
+    if (!nativeActive || !usedRemuxInNative) return false;
+    const sc = getCode();
+    if (!sc) return false;
+    const off = Number(window.__v206RemuxOffset || 0);
+    const localTarget = targetSec - off;
+    // If target is already inside nativeEl's buffered window, seek natively without reloading
+    try {
+      const b = nativeEl.buffered;
+      if (b && b.length > 0 && localTarget >= 0) {
+        for (let i = 0; i < b.length; i++) {
+          if (localTarget >= b.start(i) && localTarget <= b.end(i) - 0.5) {
+            nativeEl.currentTime = localTarget;
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    // Otherwise reload remux cleanly from the requested timestamp
+    const sec = Math.max(0, Math.floor(targetSec));
+    window.__v206RemuxOffset = sec;
+    const remuxUrl = getOrigin() + '/remux/' + encodeURIComponent(sc) + '?audio=0&aac=1' + (sec > 0 ? ('&ss=' + sec) : '');
+    showBuf('Seeking…');
+    try {
+      nativeEl.src = remuxUrl;
+      nativeEl.load();
+      nativeEl.play().catch(() => {});
+    } catch (_) {}
+    return true;
+  };
+
   // Native <video> event listeners
   nativeEl.addEventListener('loadedmetadata', () => {
     if (!nativeActive) return;
     hideBuf();
-    // If browser loaded audio-only (videoWidth === 0) on a video file, try remux or Movi
+    if (!usedRemuxInNative && isFinite(nativeEl.duration) && nativeEl.duration > 0) {
+      window.__v206KnownDuration = nativeEl.duration;
+    }
     if (nativeEl.videoWidth === 0) {
       if (!usedRemuxInNative) switchNativeToRemux();
       else handoffToMovi(Number(nativeEl.currentTime || 0));
@@ -8783,9 +8943,8 @@ window.__bootMoviPlayer();
     nativeStarted = true;
     clearTimeout(nativeWatchdog);
     hideBuf();
-    try {
-      if (typeof window.__saveRecentWatched === 'function') window.__saveRecentWatched();
-    } catch (_) {}
+    if (!usedRemuxInNative) scheduleSilentAudioAudit();
+    try { if (typeof window.__saveRecentWatched === 'function') window.__saveRecentWatched(); } catch (_) {}
   });
   nativeEl.addEventListener('canplay', () => { if (nativeActive) { nativeStarted = true; hideBuf(); } });
   nativeEl.addEventListener('waiting', () => { if (nativeActive) showBuf('Buffering…'); });
@@ -8796,11 +8955,12 @@ window.__bootMoviPlayer();
     const cur = Number(nativeEl.currentTime || 0);
     if (cur > 0.2) { nativeStarted = true; hideBuf(); }
     const now = Date.now();
-    if (cur > 5 && now - lastSaveAt > 4000) {
+    const sc = getCode();
+    if (sc && cur > 5 && now - lastSaveAt > 4000) {
       lastSaveAt = now;
       try {
-        localStorage.setItem('ddstream:pos:' + code, String(Math.floor(cur)));
-        localStorage.setItem('cp_res_' + code, String(Math.floor(cur)));
+        localStorage.setItem('ddstream:pos:' + sc, String(Math.floor(cur)));
+        localStorage.setItem('cp_res_' + sc, String(Math.floor(cur)));
         if (typeof window.__saveRecentWatched === 'function') window.__saveRecentWatched();
       } catch (_) {}
     }
@@ -8808,9 +8968,7 @@ window.__bootMoviPlayer();
   nativeEl.addEventListener('ended', () => {
     if (!nativeActive) return;
     hideBuf();
-    try {
-      if (typeof window.__triggerAutoNext === 'function') window.__triggerAutoNext();
-    } catch (_) {}
+    try { if (typeof window.__triggerAutoNext === 'function') window.__triggerAutoNext(); } catch (_) {}
   });
   nativeEl.addEventListener('error', () => {
     if (!nativeActive) return;
@@ -8839,37 +8997,18 @@ window.__bootMoviPlayer();
   }
 
   // Decide immediately on boot: Single Audio Track -> Independent Native <video>; Multi Audio -> Movi Player
+  const initCode = getCode();
   const serverAudio = (SERVER_TRACKS && Array.isArray(SERVER_TRACKS.audio_tracks)) ? SERVER_TRACKS.audio_tracks : null;
   if (serverAudio && serverAudio.length > 0) {
     if (serverAudio.length === 1) {
       const tr0 = serverAudio[0];
       const needRemux = isBrowserUnsupportedCodec(tr0.codec) || (isMkvFile() && isMp3Codec(tr0.codec));
-      activateNativeMode(0, needRemux, tr0);
+      activateNativeMode(0, needRemux, tr0, initCode);
     }
-    // else (>1 audio tracks): stay in Movi Player
   } else if (!hasMultiAudioHint()) {
-    // No multi-audio hint: start immediately in fast Independent Native <video> mode
-    activateNativeMode(0, false, null);
-    // For Telegram files, verify track count in background; upgrade to Movi ONLY if >1 audio track
-    if (!IS_EXT_MEDIA) {
-      fetch('/probe/' + encodeURIComponent(code))
-        .then(r => r.ok ? r.json() : null)
-        .then(info => {
-          if (!info || !Array.isArray(info.audio_tracks) || !nativeActive) return;
-          if (info.audio_tracks.length > 1) {
-            handoffToMovi(Number(nativeEl.currentTime || 0), 'Multi-audio detected — loading track selector…');
-          } else if (info.audio_tracks.length === 1) {
-            const tr0 = info.audio_tracks[0];
-            window.__v206NativeTrackInfo = formatTrackMeta(tr0);
-            if (!usedRemuxInNative && (isBrowserUnsupportedCodec(tr0.codec) || (isMkvFile() && isMp3Codec(tr0.codec)))) {
-              switchNativeToRemux();
-            }
-          }
-        })
-        .catch(() => {});
-    }
+    activateNativeMode(0, false, null, initCode);
+    probeAndRoute(initCode);
   } else {
-    // Started in Movi Player due to filename hint; if Movi discovers only 1 audio track, switch to Independent Native <video>
     let checkedMoviTracks = false;
     const maybeDemoteToNative = () => {
       if (checkedMoviTracks || nativeActive) return;
@@ -8883,7 +9022,7 @@ window.__bootMoviPlayer();
           const tr0 = list[0];
           const curT = Number(moviEl.currentTime || 0);
           const needRemux = isBrowserUnsupportedCodec(tr0.codec) || (isMkvFile() && isMp3Codec(tr0.codec));
-          activateNativeMode(curT, needRemux, tr0);
+          activateNativeMode(curT, needRemux, tr0, getCode());
         } else if (Array.isArray(list) && list.length > 1) {
           checkedMoviTracks = true;
         }
