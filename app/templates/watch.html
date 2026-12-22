@@ -8295,8 +8295,6 @@ window.__bootMoviPlayer();
 })();
 </script>
 
-{% endblock %}
-
 
 <!-- V199_MOVI_ONLY_TV_ENGINE -->
 <script>
@@ -8579,25 +8577,41 @@ window.__bootMoviPlayer();
   let userMuted = false;
   let userVol = 1;
   let lastSeekAt = 0;
+  let lastCheckedCode = '';
+  const serverProbeCache = Object.create(null);
 
   function getCode() {
-    return (typeof SHORT_CODE !== 'undefined' && SHORT_CODE) ? String(SHORT_CODE) : '';
+    if (typeof SHORT_CODE !== 'undefined' && SHORT_CODE) return String(SHORT_CODE);
+    try {
+      const s = String(moviEl.src || moviEl.getAttribute('src') || '');
+      const m = s.match(/\/(?:stream|remux|audio-aac)\/([A-Za-z0-9_-]{3,64})/i);
+      if (m) return m[1];
+    } catch (_) {}
+    return '';
   }
   function getOrigin() {
     return (typeof PLAY_ORIGIN !== 'undefined' && PLAY_ORIGIN) ? PLAY_ORIGIN : window.location.origin;
   }
-  function isMp3Track(t) {
-    if (!t) return false;
-    const c = String(t.codec || t.codecs || t.codecName || t.mimeType || t.format || '').trim().toLowerCase();
+  function isMp3String(s) {
+    const c = String(s || '').trim().toLowerCase();
+    if (!c) return false;
     return /\b(mp3|mp3float|mp2|mp1|mpeg|mpa|libmp3lame|a_mpeg\/l3|a_mpeg\/l2|0x55)\b/.test(c)
       || c.includes('mp3') || c.includes('mp4a.6b') || c.includes('mp4a.69') || c.includes('audio/mpeg');
+  }
+  function isMp3Track(t) {
+    if (!t) return false;
+    return isMp3String(t.codec) || isMp3String(t.codecs) || isMp3String(t.codecName)
+      || isMp3String(t.mimeType) || isMp3String(t.format)
+      || /\(\s*mp3\s*\)/i.test(String(t.label || t.title || t.name || ''));
   }
 
   function muteMoviInternalOnly(flag) {
     try {
       const core = moviEl.player;
       if (core && typeof core.setMuted === 'function') core.setMuted(flag);
+      if (core && typeof core.setVolume === 'function') core.setVolume(flag ? 0 : userVol);
       moviEl.muted = flag;
+      if (!flag) moviEl.volume = userVol;
     } catch (_) {}
   }
 
@@ -8661,21 +8675,57 @@ window.__bootMoviPlayer();
     muteMoviInternalOnly(userMuted);
   }
 
+  function fetchServerTracksIfNeeded(code) {
+    if (!code || serverProbeCache[code]) return;
+    serverProbeCache[code] = 'pending';
+    const url = getOrigin() + '/api/tracks/' + encodeURIComponent(code);
+    const fn = (typeof window.__fetchTracksCached === 'function')
+      ? window.__fetchTracksCached(url)
+      : fetch(url).then(r => r.ok ? r.json() : null);
+    Promise.resolve(fn).then((d) => {
+      if (d && Array.isArray(d.audio_tracks)) {
+        serverProbeCache[code] = d.audio_tracks;
+        checkActiveMoviTrack();
+      } else {
+        serverProbeCache[code] = [];
+      }
+    }).catch(() => { serverProbeCache[code] = []; });
+  }
+
   function checkActiveMoviTrack() {
     try {
+      const code = getCode();
+      if (!code) return;
+      if (code !== lastCheckedCode) {
+        lastCheckedCode = code;
+        if (active && !activeKey.startsWith(code + ':')) disengage();
+      }
       const core = moviEl.player;
       const tracks = (core && typeof core.getAudioTracks === 'function' && core.getAudioTracks())
         || (typeof moviEl.getAudioTracks === 'function' && moviEl.getAudioTracks())
         || [];
-      if (!Array.isArray(tracks) || !tracks.length) return;
-      const act = (core && typeof core.getActiveAudioTrack === 'function' && core.getActiveAudioTrack())
-        || (typeof moviEl.getActiveAudioTrack === 'function' && moviEl.getActiveAudioTrack())
-        || tracks[0];
-      if (!act) return;
-      const pos = Math.max(0, tracks.findIndex(x => x && String(x.id) === String(act.id)));
-      if (isMp3Track(act)) {
+      let pos = 0;
+      let act = null;
+      if (Array.isArray(tracks) && tracks.length) {
+        act = (core && typeof core.getActiveAudioTrack === 'function' && core.getActiveAudioTrack())
+          || (typeof moviEl.getActiveAudioTrack === 'function' && moviEl.getActiveAudioTrack())
+          || tracks.find(x => x && (x.active || x.enabled))
+          || tracks[0];
+        if (act) {
+          const idx = tracks.findIndex(x => x && String(x.id) === String(act.id));
+          pos = idx >= 0 ? idx : 0;
+        }
+      }
+      // Also consult ffprobe server tracks cache (gives exact codec even if Movi omits it)
+      const cachedServer = (typeof __serverTracksCache !== 'undefined' && __serverTracksCache && __serverTracksCache[code] && Array.isArray(__serverTracksCache[code].audio_tracks))
+        ? __serverTracksCache[code].audio_tracks
+        : (Array.isArray(serverProbeCache[code]) ? serverProbeCache[code] : null);
+      if (!cachedServer) fetchServerTracksIfNeeded(code);
+
+      const serverTrack = (cachedServer && cachedServer[pos]) ? cachedServer[pos] : (cachedServer && cachedServer[0] ? cachedServer[0] : null);
+      if (isMp3Track(act) || isMp3Track(serverTrack)) {
         engageForTrack(pos);
-      } else {
+      } else if (act || (cachedServer && cachedServer.length)) {
         disengage();
       }
     } catch (_) {}
@@ -8704,15 +8754,17 @@ window.__bootMoviPlayer();
   };
 
   // Keep companion AAC audio tightly locked to Movi Player playback state
-  ['loadedmetadata', 'canplay', 'playing', 'trackschange', 'audiotrackchange'].forEach(ev => {
+  ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'trackschange', 'audiotrackchange'].forEach(ev => {
     moviEl.addEventListener(ev, () => setTimeout(checkActiveMoviTrack, 120));
   });
   moviEl.addEventListener('play', () => {
+    checkActiveMoviTrack();
     if (!active) return;
     muteMoviInternalOnly(true);
     if (audEl.paused) audEl.play().catch(() => {});
   });
   moviEl.addEventListener('playing', () => {
+    checkActiveMoviTrack();
     if (!active) return;
     muteMoviInternalOnly(true);
     if (audEl.paused) audEl.play().catch(() => {});
@@ -8737,7 +8789,6 @@ window.__bootMoviPlayer();
     if (now - lastSeekAt < 250) return;
     lastSeekAt = now;
     const target = Number(moviEl.currentTime || 0);
-    // If target is already buffered inside audEl, seek locally without reloading
     const localT = target - audOffsetSec;
     let soughtLocally = false;
     try {
@@ -8757,9 +8808,19 @@ window.__bootMoviPlayer();
     }
   });
 
-  // Drift monitor every 1s: keeps audio and video tightly lip-synced
+  // Early poll for async track discovery & episode switches
+  let earlyTicks = 0;
+  const earlyPoll = setInterval(() => {
+    checkActiveMoviTrack();
+    if (++earlyTicks >= 24) clearInterval(earlyPoll);
+  }, 500);
+
+  // Drift monitor every 1s: keeps audio and video tightly lip-synced & catches episode switches
   setInterval(() => {
+    const code = getCode();
+    if (code && code !== lastCheckedCode) checkActiveMoviTrack();
     if (!active || moviEl.paused || moviEl.ended || audEl.readyState < 2) return;
+    muteMoviInternalOnly(true);
     const vCur = Number(moviEl.currentTime || 0);
     const aCur = audOffsetSec + Number(audEl.currentTime || 0);
     const drift = vCur - aCur;
@@ -8787,3 +8848,5 @@ window.__bootMoviPlayer();
   });
 })();
 </script>
+
+{% endblock %}
