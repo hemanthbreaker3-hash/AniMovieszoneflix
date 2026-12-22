@@ -775,7 +775,6 @@
     .p4u-hide-btn{grid-column:span 1!important}
     #pcShareBtn{display:inline-flex!important}
   }
-
   /* v165 Responsive Portrait/Landscape/Vertical Playback Safety */
   .p4u-stage {
     max-height: 82dvh;
@@ -2691,12 +2690,12 @@ function renderSwitchMenu() {
   });
   const reloadBtn = document.createElement('button');
   reloadBtn.type = 'button';
-  reloadBtn.textContent = '↻ Reload HITLER YT Player';
+  reloadBtn.textContent = '↻ Reload AniMovieszoneflix Player';
   reloadBtn.onclick = (e) => {
     e.stopPropagation();
     swPop.classList.remove('open');
     stallRetries = 0; recoveryInFlight = false; clearStallWatch();
-    loadStreamOnActive(STREAM_URL, null, 'Reloading HITLER YT Player…');
+    loadStreamOnActive(STREAM_URL, null, 'Reloading AniMovieszoneflix Player…');
   };
   swList.appendChild(reloadBtn);
 }
@@ -2911,7 +2910,7 @@ document.getElementById('pcRetryBtn')?.addEventListener('click', (e) => {
   stallRetries = 0; recoveryInFlight = false; clearStallWatch();
   if (!customElements.get('custom-player')) {
     if (typeof window.__bootMoviPlayer === 'function') window.__bootMoviPlayer();
-    else showToast('HITLER YT Player is still loading — please wait a moment');
+    else showToast('AniMovieszoneflix Player is still loading — please wait a moment');
     return;
   }
   const el = activeEl();
@@ -3362,7 +3361,7 @@ document.addEventListener('click', (e) => {
 
 
 (function rebrandPlayerShadow(){
-  const brand = 'HITLER YT';
+  const brand = 'AniMovieszoneflix';
   const SCROLL_STYLE_ID = 'amz-track-scroll-style';
   const SCROLL_CSS = `
     video,canvas,[part="video"]{
@@ -6092,7 +6091,7 @@ window.__bootMoviPlayer = async function bootMoviPlayer() {
     });
   } catch (_) {
     hideLoading();
-    showToast('HITLER YT Player failed to load — tap Retry or use External Player');
+    showToast('AniMovieszoneflix Player failed to load — tap Retry or use External Player');
   }
 };
 // Save to Continue Watching list (reusable: updates episode, quality, language, and timestamp)
@@ -6566,7 +6565,6 @@ window.__saveRecentWatched();
 
 window.__bootMoviPlayer();
 </script>
-
 <script>
 (function initServerDownload() {
   const btn = document.getElementById('serverDlBtn');
@@ -6828,7 +6826,6 @@ window.__bootMoviPlayer();
   cancelBtn?.addEventListener('click', cancelDownload);
 })();
 </script>
-
 
 <script>
 (function applyPreferredQualityOnLoad() {
@@ -7525,7 +7522,7 @@ window.__bootMoviPlayer();
     if (!audioList) return;
     const tracks = getMoviAudioTracks();
     if (!tracks.length) {
-      audioList.innerHTML = '<div class="v175-pop-empty">Waiting for HITLER YT Player to load audio tracks…</div>';
+      audioList.innerHTML = '<div class="v175-pop-empty">Waiting for AniMovieszoneflix Player to load audio tracks…</div>';
       return;
     }
     renderAudioItems(tracks);
