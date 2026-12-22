@@ -52,7 +52,7 @@ def _page_key_html(path, error=""):
     safe_path = html.escape(path, quote=True)
     safe_error = html.escape(str(error), quote=True)
     get_key_target = urllib.parse.quote(path, safe="")
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0a0a"><title>Key Verification · AniMovieszoneflix</title><style>{_KEY_PAGE_STYLE}</style></head><body><main><h1>🔐 Key Verification</h1><p class="lead">This page is protected. Enter a valid access key to continue, or get one below.</p><form method="post" action="/verify-key"><input type="hidden" name="target" value="{safe_path}"/><input name="key" placeholder="Paste your key here" required autocomplete="off"/><button type="submit">Open Link</button></form><a class="link-btn" href="/get-key-start?target={get_key_target}">Get Key</a>{f'<p class="err">{safe_error}</p>' if safe_error else ''}</main></body></html>'''
+    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a0a0a"><title>Key Verification · HITLER YT</title><style>{_KEY_PAGE_STYLE}</style></head><body><main><h1>🔐 Key Verification</h1><p class="lead">This page is protected. Enter a valid access key to continue, or get one below.</p><form method="post" action="/verify-key"><input type="hidden" name="target" value="{safe_path}"/><input name="key" placeholder="Paste your key here" required autocomplete="off"/><button type="submit">Open Link</button></form><a class="link-btn" href="/get-key-start?target={get_key_target}">Get Key</a>{f'<p class="err">{safe_error}</p>' if safe_error else ''}</main></body></html>'''
 
 def _request_origin(request: Request) -> str:
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
@@ -471,7 +471,7 @@ async def create_shortlink(base_url: str, api_key: str, destination: str):
     async with httpx.AsyncClient(
         timeout=20,
         follow_redirects=False,
-        headers={"Accept": "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (compatible; AniMovieszoneflix-YT-Shortener/1.0)"},
+        headers={"Accept": "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (compatible; HITLER YT-YT-Shortener/1.0)"},
     ) as client:
         for api_url in endpoints:
             try:

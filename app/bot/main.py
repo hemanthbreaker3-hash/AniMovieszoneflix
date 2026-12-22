@@ -58,7 +58,6 @@ from app.utils.helpers import (
     filestore_deep_link,
 )
 from app.utils.fsub import is_user_fsubbed, get_fsub_invite_buttons, fsub_restriction_text, check_fsub_status, is_banned_fsub_result, get_all_fsub_channel_ids, get_fsub_modes, set_fsub_channel_mode, record_fsub_join_request
-from app.bot.autobot import autobot_manager, register_autobot_admin_handlers, handle_autobot_token_input
 from app.utils.rate_limit import check_rate_limit
 from app.utils.proxies import (
     clear_all_proxies,
@@ -79,6 +78,7 @@ from app.utils.media_tools import (
     local_tg_stream_url,
 )
 from app.utils.mediainfo_fmt import extract_mediainfo, format_output
+from app.bot.autobot import autobot_manager, register_autobot_admin_handlers, handle_autobot_token_input
 import io
 import json
 import zipfile
@@ -2299,7 +2299,7 @@ async def resolve_bot_username_from_token(token: str) -> str:
             return ""
 
     client = Client(
-        name=f"AniMovieszoneflix_fs_resolve_{clean.split(':', 1)[0]}",
+        name=f"HITLER YT_fs_resolve_{clean.split(':', 1)[0]}",
         api_id=settings.API_ID,
         api_hash=settings.API_HASH,
         bot_token=clean,
@@ -4728,7 +4728,7 @@ def register_handlers(bot):
         runtime = await db.site_settings.find_one({"_id": "runtime"}) or {}
         fs_user = (runtime.get("filestore_bot_username") or "").strip().lstrip("@") or "*(not set)*"
         await message.reply(
-            "🔐 **AniMovieszoneflix · Control Panel**\n\n"
+            "🔐 **HITLER YT · Control Panel**\n\n"
             f"> ☁️ ngrok media URL: `{current_cf}`\n"
             f"> ▲ Vercel website: `{vercel_url}`\n"
             f"> 📦 FileStore bot: `@{fs_user}`\n"
@@ -4815,7 +4815,7 @@ def register_handlers(bot):
         website_urls = [u for u in website_urls if not is_trycloudflare_url(str(u))]
         website_lines = "\n".join(f"• `{url}`" for url in website_urls) or "Waiting for first Vercel visit"
         return await message.reply(
-            "🔐 **AniMovieszoneflix · Control Panel**\n\n"
+            "🔐 **HITLER YT · Control Panel**\n\n"
             f"> ☁️ **Auto ngrok Stream/Download/Button URL:** `{current_cf}`\n"
             f"> ▲ **Vercel Website URL (Website Only):** `{vercel_url}`\n"
             f"> 🤖 **Active Booster Clients:** `{len(session_manager.get_all_clients())}` (use `/addbots` to add more)\n\n"
@@ -4825,7 +4825,7 @@ def register_handlers(bot):
             "• `/password new_password` — change the website panel password (10+ characters)\n"
             "• `/addbots` — add unlimited bot tokens to boost download speeds\n\n"
             "The ngrok public URL is auto-detected and automatically replaces all button URL domains and generates all download & stream links, while Vercel serves the website.",
-            reply_markup=_kb([[build_button("Open AniMovieszoneflix Website Panel", url=f"{base}/panel")]]),
+            reply_markup=_kb([[build_button("Open HITLER YT Website Panel", url=f"{base}/panel")]]),
         )
 
     @bot.on_message(filters.command("backendurl"))

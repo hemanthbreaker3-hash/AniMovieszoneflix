@@ -42,7 +42,7 @@ class SessionManager:
         if self.bot_client is not None:
             return
         self.bot_client = Client(
-            name="AniMovieszoneflix_bot",
+            name="HITLER YT_bot",
             api_id=settings.API_ID,
             api_hash=settings.API_HASH,
             bot_token=settings.BOT_TOKEN,
@@ -63,7 +63,7 @@ class SessionManager:
         if self.bot_client is None:
             self.prepare_bot()
         await self.bot_client.start()
-        logger.info("AniMovieszoneflix primary bot client started (cbgram)")
+        logger.info("HITLER YT primary bot client started (cbgram)")
         await self.register_bot_commands()
 
         # Always include primary bot client in the streaming pool
@@ -89,7 +89,7 @@ class SessionManager:
                 kwargs = {"proxy": to_pyrogram_proxy(proxy_doc)} if proxy_doc else {}
                 try:
                     client = Client(
-                        name=f"AniMovieszoneflix_user_{i}",
+                        name=f"HITLER YT_user_{i}",
                         api_id=settings.API_ID,
                         api_hash=settings.API_HASH,
                         session_string=session_str,
@@ -399,7 +399,7 @@ class SessionManager:
             proxy_doc = self._next_proxy()
             kwargs = {"proxy": to_pyrogram_proxy(proxy_doc)} if proxy_doc else {}
             candidate = Client(
-                name=f"AniMovieszoneflix_helper_{bot_prefix}_{len(self.helper_bots) + 1}",
+                name=f"HITLER YT_helper_{bot_prefix}_{len(self.helper_bots) + 1}",
                 api_id=settings.API_ID,
                 api_hash=settings.API_HASH,
                 bot_token=clean_token,
