@@ -2156,7 +2156,219 @@
         </div>
         <button type="button" class="v182-reset-btn" id="v182ResetBtn">↺ Reset All Enhancements</button>
       </div>
+      <style id="p4uExactBottomControlsCss">
+        #v175CustomBar {
+          background: linear-gradient(to top, rgba(0,0,0,0.94) 0%, rgba(0,0,0,0.65) 58%, transparent 100%) !important;
+          padding: 18px 12px 10px !important;
+          gap: 6px !important;
+          border: 0 !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        .p4u-exact-time-row {
+          display: flex;
+          justify-content: flex-end;
+          align-items: center;
+          width: 100%;
+          padding: 0 2px;
+          margin-bottom: -2px;
+          pointer-events: none;
+        }
+        #v175CustomBar #v175Time {
+          font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace !important;
+          font-size: 12px !important;
+          font-weight: 500 !important;
+          color: rgba(255,255,255,0.62) !important;
+          letter-spacing: 0.04em !important;
+          line-height: 1 !important;
+          margin: 0 !important;
+        }
+        #v175CustomBar .v175-seek-wrap {
+          padding: 6px 0 !important;
+          margin: 0 !important;
+        }
+        #v175CustomBar .v175-seek-track {
+          height: 3px !important;
+          background: rgba(255,255,255,0.28) !important;
+          border-radius: 999px !important;
+        }
+        #v175CustomBar .v175-seek-buf {
+          background: rgba(255,255,255,0.42) !important;
+        }
+        #v175CustomBar .v175-seek-fill {
+          background: #ff9000 !important;
+        }
+        #v175CustomBar .v175-seek-thumb {
+          width: 11px !important;
+          height: 11px !important;
+          background: #fff !important;
+          box-shadow: 0 0 6px rgba(0,0,0,0.6) !important;
+        }
+        #v175CustomBar .v175-row {
+          display: flex !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+          flex-wrap: nowrap !important;
+          gap: 8px !important;
+          width: 100% !important;
+          min-height: 36px !important;
+        }
+        #v175CustomBar .v175-left {
+          display: flex !important;
+          align-items: center !important;
+          gap: 16px !important;
+          flex: 0 0 auto !important;
+        }
+        #v175CustomBar .v175-right {
+          display: flex !important;
+          align-items: center !important;
+          gap: 14px !important;
+          flex: 0 1 auto !important;
+          justify-content: flex-end !important;
+        }
+        #v175CustomBar .v175-btn,
+        #v175CustomBar .v175-chip,
+        #v175CustomBar .v175-play-btn {
+          background: transparent !important;
+          border: 0 !important;
+          box-shadow: none !important;
+          padding: 4px !important;
+          min-width: auto !important;
+          min-height: 32px !important;
+          height: 32px !important;
+          border-radius: 6px !important;
+          color: #ffffff !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          gap: 5px !important;
+          cursor: pointer !important;
+          flex-shrink: 0 !important;
+        }
+        #v175CustomBar .v175-btn:active { opacity: 0.72; transform: scale(0.94); }
+        #v175CustomBar #v175PlayBtn svg { width: 22px !important; height: 22px !important; fill: #fff !important; stroke: none !important; }
+        #v175CustomBar #v175MuteBtn svg { width: 21px !important; height: 21px !important; fill: #fff !important; stroke: #fff !important; stroke-width: 1.8 !important; stroke-linecap: round; stroke-linejoin: round; }
+        #v175CustomBar #v175PipBtn svg { width: 21px !important; height: 21px !important; }
+        #v175CustomBar #v175AudioBtn {
+          color: #ff9000 !important;
+          font-family: "Figtree", ui-sans-serif, system-ui, sans-serif !important;
+          font-size: 13px !important;
+          font-weight: 700 !important;
+          letter-spacing: 0.04em !important;
+          text-transform: uppercase !important;
+        }
+        #v175CustomBar #v175AudioBtn svg { width: 17px !important; height: 17px !important; fill: #ff9000 !important; }
+        #v175CustomBar #v175SubBtn svg { width: 20px !important; height: 20px !important; fill: #fff !important; }
+        #v175CustomBar #v175QualityBtn {
+          color: #ffffff !important;
+          font-family: "Figtree", ui-sans-serif, system-ui, sans-serif !important;
+          font-size: 13px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.01em !important;
+          white-space: nowrap !important;
+        }
+        #v175CustomBar #v175QualityBtn svg { width: 16px !important; height: 16px !important; stroke: #fff !important; fill: none !important; }
+        #v175CustomBar #v175FsBtn svg { width: 20px !important; height: 20px !important; stroke: #fff !important; fill: none !important; stroke-width: 2.1 !important; }
+        @media (max-width: 480px) {
+          #v175CustomBar { padding: 14px 10px 8px !important; }
+          #v175CustomBar .v175-left { gap: 14px !important; }
+          #v175CustomBar .v175-right { gap: 11px !important; }
+          #v175CustomBar #v175AudioBtn,
+          #v175CustomBar #v175QualityBtn { font-size: 12px !important; }
+        }
+        /* Floating left-middle Lock button & Center Play triangle (exact screenshot match) */
+        .p4u-lock-btn {
+          position: absolute;
+          left: 14px;
+          top: 50%;
+          transform: translateY(-50%);
+          z-index: 26;
+          width: 42px;
+          height: 42px;
+          border-radius: 50%;
+          border: 1px solid rgba(255,255,255,0.16);
+          background: rgba(12,15,24,0.68);
+          color: #fff;
+          display: grid;
+          place-items: center;
+          cursor: pointer;
+          transition: opacity .22s ease, transform .18s ease, background .18s ease;
+        }
+        .p4u-lock-btn:hover { background: rgba(12,15,24,0.88); }
+        .p4u-lock-btn.is-locked { border-color: #ff9000; color: #ff9000; }
+        .p4u-lock-btn svg { width: 19px; height: 19px; fill: currentColor; }
+        .p4u-center-play-btn {
+          position: absolute;
+          left: 50%;
+          top: 50%;
+          transform: translate(-50%, -50%);
+          z-index: 25;
+          width: 60px;
+          height: 60px;
+          border: 0;
+          background: transparent;
+          color: #fff;
+          display: grid;
+          place-items: center;
+          cursor: pointer;
+          filter: drop-shadow(0 4px 16px rgba(0,0,0,0.65));
+          transition: opacity .22s ease, transform .18s ease;
+        }
+        .p4u-center-play-btn:active { transform: translate(-50%, -50%) scale(0.92); }
+        .p4u-center-play-btn svg { width: 46px; height: 46px; fill: #fff; }
+        /* Strict tap-to-hide / tap-to-show visibility transitions */
+        #playerWrapper #v175CustomBar,
+        #playerWrapper .p4u-top,
+        #playerWrapper .p4u-lock-btn,
+        #playerWrapper .p4u-center-play-btn {
+          transition: opacity .22s ease, visibility .22s ease !important;
+        }
+        #playerWrapper.controls-hidden #v175CustomBar,
+        #playerWrapper.controls-hidden .p4u-top,
+        #playerWrapper.controls-hidden .p4u-lock-btn,
+        #playerWrapper.controls-hidden .p4u-center-play-btn {
+          opacity: 0 !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        #playerWrapper.is-screen-locked #v175CustomBar,
+        #playerWrapper.is-screen-locked .p4u-top,
+        #playerWrapper.is-screen-locked .p4u-center-play-btn {
+          opacity: 0 !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        #playerWrapper.is-screen-locked:not(.controls-hidden) .p4u-lock-btn {
+          opacity: 1 !important;
+          visibility: visible !important;
+          pointer-events: auto !important;
+        }
+        #playerWrapper:not(.controls-hidden):not(.is-screen-locked) #v175CustomBar,
+        #playerWrapper:not(.controls-hidden):not(.is-screen-locked) .p4u-top,
+        #playerWrapper:not(.controls-hidden):not(.is-screen-locked) .p4u-lock-btn {
+          opacity: 1 !important;
+          visibility: visible !important;
+          pointer-events: auto !important;
+        }
+        #playerWrapper.is-playing-now .p4u-center-play-btn {
+          opacity: 0 !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        #playerWrapper:not(.is-playing-now):not(.controls-hidden):not(.is-screen-locked) .p4u-center-play-btn {
+          opacity: 1 !important;
+          visibility: visible !important;
+          pointer-events: auto !important;
+        }
+      </style>
+      <button type="button" class="p4u-lock-btn" id="p4uLockBtn" title="Lock controls" aria-label="Lock controls">
+        <svg viewBox="0 0 24 24"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0v2z"/></svg>
+      </button>
+      <button type="button" class="p4u-center-play-btn" id="p4uCenterPlayBtn" title="Play / Pause" aria-label="Play or Pause">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
       <div class="v175-custom-bar" id="v175CustomBar" aria-label="Player Controls">
+        <div class="p4u-exact-time-row"><span class="v175-time" id="v175Time">0:00</span></div>
         <div class="v175-seek-wrap" id="v175SeekWrap" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
           <div class="v175-seek-track">
             <div class="v175-seek-buf" id="v175SeekBuf"></div>
@@ -2169,33 +2381,38 @@
             <button type="button" class="v175-btn v175-play-btn" id="v175PlayBtn" title="Play / Pause" aria-label="Play or Pause">
               <svg id="v175PlayIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </button>
-            <button type="button" class="v175-btn v175-hide-xs" id="v175Back10Btn" title="Back 10s" aria-label="Rewind 10 seconds">⏪<span class="v175-lbl-desktop"> 10s</span></button>
-            <button type="button" class="v175-btn v175-hide-xs" id="v175Fwd10Btn" title="Forward 10s" aria-label="Forward 10 seconds">⏩<span class="v175-lbl-desktop"> 10s</span></button>
-            <div class="v175-vol-wrap">
-              <button type="button" class="v175-btn" id="v175MuteBtn" title="Mute / Unmute" aria-label="Mute">
-                <svg id="v175VolIcon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-              </button>
-              <input type="range" class="v175-vol" id="v175VolRange" min="0" max="1" step="0.05" value="1" aria-label="Volume">
-            </div>
-            <span class="v175-time" id="v175Time">0:00 / 0:00</span>
-            <span class="v175-mobile-end">
-              <button type="button" class="v175-btn" id="v175FsBtnMobile" title="Fullscreen" aria-label="Fullscreen">
-                <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-              </button>
-            </span>
-          </div>
-          <div class="v175-right">
-            <button type="button" class="v175-btn v175-chip" id="v175AudioBtn" title="Audio Tracks" aria-label="Audio Tracks">🎧<span class="v175-lbl-desktop"> Audio</span></button>
-            <button type="button" class="v175-btn v175-chip" id="v175SubBtn" title="Subtitles" aria-label="Subtitles">💬<span class="v175-lbl-desktop"> Subs</span></button>
-            <button type="button" class="v175-btn v175-chip" id="v175QualityBtn" title="Switch Quality" aria-label="Quality">{{ _cur_btn_name }}</button>
-            <button type="button" class="v175-btn v175-hide-xs" id="v175SpeedBtn" title="Playback Speed" aria-label="Speed">1×</button>
-            <button type="button" class="v175-btn v175-chip" id="v182BoostBtn" title="Volume, Brightness, Dialogue Boost &amp; Noise Removal" aria-label="Enhancements">✨<span class="v175-lbl-desktop"> Boost</span></button>
-            <button type="button" class="v175-btn v175-hide-xs" id="v175AspectBtn" title="Aspect Fit / Cover" aria-label="Aspect Ratio">📐<span class="v175-lbl-desktop"> Fit</span></button>
-            <button type="button" class="v175-btn v175-hide-xs" id="v175PipBtn" title="Picture in Picture" aria-label="PiP">🪟<span class="v175-lbl-desktop"> PiP</span></button>
-            <button type="button" class="v175-btn" id="v175FsBtn" title="Fullscreen" aria-label="Fullscreen">
-              <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            <button type="button" class="v175-btn" id="v175MuteBtn" title="Mute / Unmute" aria-label="Mute">
+              <svg id="v175VolIcon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none"/></svg>
             </button>
           </div>
+          <div class="v175-right">
+            <button type="button" class="v175-btn" id="v175PipBtn" title="Picture in Picture" aria-label="Picture in Picture">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="#fff" stroke="none"/></svg>
+            </button>
+            <button type="button" class="v175-btn" id="v175AudioBtn" title="Audio Tracks" aria-label="Audio Tracks">
+              <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-3.1A5 5 0 0 0 17 11z"/></svg>
+              <span id="v175AudioCode">AUD</span>
+            </button>
+            <button type="button" class="v175-btn" id="v175SubBtn" title="Subtitles" aria-label="Subtitles">
+              <svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 6v2a2 2 0 0 0 2 2h2v-2H9v-2h2V9H9a2 2 0 0 0-2 2zm6 0v2a2 2 0 0 0 2 2h2v-2h-2v-2h2V9h-2a2 2 0 0 0-2 2z"/></svg>
+            </button>
+            <button type="button" class="v175-btn" id="v175QualityBtn" title="Switch Quality" aria-label="Quality">
+              <svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 11 12 6 7 11"/><polyline points="17 17 12 12 7 17"/></svg>
+              <span id="v175QualLbl">{{ _cur_btn_name or 'Auto' }}</span>
+            </button>
+            <button type="button" class="v175-btn" id="v175FsBtn" title="Fullscreen" aria-label="Fullscreen">
+              <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div hidden style="display:none!important" aria-hidden="true">
+          <button type="button" id="v175Back10Btn"></button>
+          <button type="button" id="v175Fwd10Btn"></button>
+          <input type="range" id="v175VolRange" min="0" max="1" step="0.05" value="1">
+          <button type="button" id="v175FsBtnMobile"></button>
+          <button type="button" id="v175SpeedBtn"></button>
+          <button type="button" id="v182BoostBtn"></button>
+          <button type="button" id="v175AspectBtn"></button>
         </div>
       </div>
 
@@ -6885,16 +7102,7 @@ window.__saveRecentWatched();
     }
     lastTapAt = now;
     clearTimeout(singleTapTimer);
-    singleTapTimer = setTimeout(() => {
-      if (wrapper.classList.contains('controls-hidden')) {
-        if (typeof window.togglePlayerControls === 'function') window.togglePlayerControls(true);
-        flashCenterWhilePlaying();
-      } else if (wrapper.classList.contains('show-center-while-playing')) {
-        wrapper.classList.remove('show-center-while-playing');
-      } else {
-        flashCenterWhilePlaying();
-      }
-    }, 240);
+    // Single-tap show/hide is handled exclusively by initV183TapToggleControls (no competing 240ms re-open)
   });
 })();
 
@@ -7294,7 +7502,7 @@ window.__bootMoviPlayer();
       const cur = btns[BUTTON_INDEX];
       const name = (cur && cur.name) ? String(cur.name).trim() : '';
       if (!name) return;
-      if (qualityBtn) qualityBtn.textContent = name;
+      const _ql = document.getElementById('v175QualLbl'); if (_ql) _ql.textContent = name; else if (qualityBtn) qualityBtn.textContent = name;
       const sw = document.getElementById('pcSwitchBtn');
       if (sw) sw.textContent = '⇄ Switch (' + name + ')';
       const ls = document.querySelector('.p4u-sub .p4u-lang');
@@ -7358,7 +7566,7 @@ window.__bootMoviPlayer();
     const dur = (isFinite(rawDur) && rawDur > 0) ? (remuxOff > 0 && rawDur < remuxOff + 5 ? rawDur + remuxOff : rawDur) : (Number(window.__v206KnownDuration || 0) || 0);
     if (isFinite(dur) && dur > 0) lastDuration = dur;
     const total = lastDuration || 0;
-    if (timeEl) timeEl.textContent = fmtTime(cur) + ' / ' + fmtTime(total);
+    if (timeEl) timeEl.textContent = total > 0 ? fmtTime(Math.max(0, total - cur)) : fmtTime(cur);
     if (!isSeeking && total > 0) {
       const pct = Math.max(0, Math.min(100, (cur / total) * 100));
       if (seekFill) seekFill.style.width = pct + '%';
@@ -7393,7 +7601,7 @@ window.__bootMoviPlayer();
     const pct = lastDuration > 0 ? Math.max(0, Math.min(100, (target / lastDuration) * 100)) : 0;
     if (seekFill) seekFill.style.width = pct + '%';
     if (seekThumb) seekThumb.style.left = pct + '%';
-    if (timeEl) timeEl.textContent = fmtTime(target) + ' / ' + fmtTime(lastDuration);
+    if (timeEl) timeEl.textContent = lastDuration > 0 ? fmtTime(Math.max(0, lastDuration - target)) : fmtTime(target);
   }
 
   function seekByClientX(clientX) {
@@ -7789,7 +7997,7 @@ window.__bootMoviPlayer();
         if (audioBtn) {
           const info = window.__v206NativeTrackInfo || null;
           const lbl = (info && info.shortLabel) ? info.shortLabel : 'Audio';
-          audioBtn.innerHTML = '🎧<span class="v175-lbl-desktop"> ' + lbl + '</span>';
+          const _ac = document.getElementById('v175AudioCode'); const _code3 = String(lbl || 'AUD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'AUD'; if (_ac) _ac.textContent = _code3;
           audioBtn.title = 'Single Audio Track (Direct Native Player)';
         }
         return;
@@ -7798,7 +8006,7 @@ window.__bootMoviPlayer();
       const aTracks = getMoviAudioTracks();
       if (audioBtn) {
         const lbl = activeA ? labelForTrack(activeA, 0, 'audio').replace(/\s*\([^)]*\)$/, '').slice(0, 12) : (aTracks.length ? 'Audio' : 'Audio');
-        audioBtn.innerHTML = '🎧<span class="v175-lbl-desktop"> ' + lbl + '</span>';
+        const _ac = document.getElementById('v175AudioCode'); const _code3 = String(lbl || 'AUD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'AUD'; if (_ac) _ac.textContent = _code3;
         audioBtn.title = 'Audio Track' + (aTracks.length ? ' (' + aTracks.length + ')' : '');
       }
       const activeS = getMoviActiveSubtitleTrack();
@@ -8516,37 +8724,83 @@ window.__bootMoviPlayer();
   };
 
   const INTERACTIVE_SEL =
-    '.v175-custom-bar, .v175-pop, .p4u-top a, .p4u-top button, .p4u-pop, ' +
+    '.v175-custom-bar, .v175-pop, .p4u-top, .p4u-pop, .p4u-lock-btn, .p4u-center-play-btn, ' +
     '.p4u-upnext-overlay, .p4u-unmute-pill, button, a, input, select, [role="slider"], [role="menu"]';
 
   function isInteractiveEvent(e) {
-    const path = (typeof e.composedPath === 'function') ? e.composedPath() : [e.target];
-    for (const node of path) {
-      if (!node || node === stage || node === document || node === window) break;
-      if (node.nodeType !== 1) continue;
-      if (node.matches && node.matches(INTERACTIVE_SEL)) return true;
+    // Only check light-DOM ancestors up to stage (NEVER treat movi-player shadowRoot internals as overlay buttons!)
+    let node = e.target;
+    const mpEl = document.getElementById('moviPlayer');
+    if (node === mpEl || (mpEl && mpEl.shadowRoot && mpEl.shadowRoot.contains(node))) {
+      return false;
+    }
+    while (node && node !== stage && node !== document && node !== window) {
+      if (node.nodeType === 1 && node.matches && node.matches(INTERACTIVE_SEL)) return true;
+      node = node.parentNode;
     }
     return false;
   }
+
+  // Wire Lock & Center Play buttons
+  const lockBtn = document.getElementById('p4uLockBtn');
+  if (lockBtn) {
+    lockBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const locked = stage.classList.toggle('is-screen-locked');
+      lockBtn.classList.toggle('is-locked', locked);
+      if (locked) {
+        ['v175AudioPop', 'v175SubPop', 'v175SpeedPop', 'v182BoostPop', 'switchPop', 'laptopPop'].forEach(id => {
+          document.getElementById(id)?.classList.remove('open');
+        });
+      }
+      setControlsVisible(true);
+      bumpAutoHide();
+    });
+  }
+  const centerPlayBtn = document.getElementById('p4uCenterPlayBtn');
+  if (centerPlayBtn) {
+    centerPlayBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('v175PlayBtn')?.click();
+    });
+  }
+  // Sync playing class for center play triangle visibility
+  const syncCenterPlayState = () => {
+    const mpEl = document.getElementById('moviPlayer');
+    const playing = !!(mpEl && !mpEl.paused && !mpEl.ended);
+    stage.classList.toggle('is-playing-now', playing);
+  };
+  const mpForCenter = document.getElementById('moviPlayer');
+  if (mpForCenter) {
+    ['play', 'playing', 'pause', 'ended'].forEach(ev => mpForCenter.addEventListener(ev, syncCenterPlayState));
+  }
+  setInterval(syncCenterPlayState, 500);
 
   let downX = 0, downY = 0, downTime = 0, moved = false;
 
   function handleTap(e) {
     const now = Date.now();
-    // Prevent double-toggle when both pointerup and click fire for the same tap
-    if (now - lastToggleAt < 260) return;
+    if (now - lastToggleAt < 320) return;
     if (moved) return;
-    if (downTime > 0 && (now - downTime) > 650) return;
-    if (isInteractiveEvent(e)) return;
+    if (downTime > 0 && (now - downTime) > 550) return;
+    if (isInteractiveEvent(e)) {
+      // Interacting with controls resets auto-hide timer
+      bumpAutoHide();
+      return;
+    }
 
     const isHidden = stage.classList.contains('controls-hidden');
     const anyOpenPop = stage.querySelector('.v175-pop.open, .p4u-pop.open');
     lastToggleAt = now;
     if (!isHidden && anyOpenPop) {
       anyOpenPop.classList.remove('open');
+      bumpAutoHide();
       return;
     }
-    setControlsVisible(isHidden);
+    const nextVisible = isHidden;
+    setControlsVisible(nextVisible);
+    if (nextVisible) bumpAutoHide();
+    else clearTimeout(autoHideTimer);
   }
 
   stage.addEventListener('pointerdown', (e) => {
@@ -8563,7 +8817,6 @@ window.__bootMoviPlayer();
   }, { passive: true, capture: true });
 
   stage.addEventListener('pointerup', handleTap, { passive: true, capture: true });
-  stage.addEventListener('click', handleTap, true);
 
   // Wire mobile Row-1 Fullscreen button to trigger the main fullscreen button
   const fsMob = document.getElementById('v175FsBtnMobile');
