@@ -609,9 +609,9 @@ body::before {
 
 .badge-age {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
   pointer-events: none;
   background: rgba(10, 12, 18, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -630,48 +630,53 @@ body::before {
 
 .poster-badges {
   position: absolute;
-  bottom: 8px;
-  left: 8px;
-  right: 8px;
-  z-index: 2;
+  bottom: 6px;
+  left: 6px;
+  right: 6px;
+  z-index: 4;
   pointer-events: none;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 4px;
+  gap: 3px;
 }
 .badge-langs {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 2.5px;
   width: 100%;
 }
 .badge-lang,
 .chip {
   display: inline-flex;
   align-items: center;
-  min-height: 18px;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: rgba(10, 12, 18, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  justify-content: center;
+  min-height: 15px;
+  padding: 1px 4.5px;
+  border-radius: 4px;
+  background: rgba(9, 11, 18, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 .badge-season {
   display: inline-flex;
   align-items: center;
-  min-height: 18px;
-  padding: 0 6px;
-  border-radius: 5px;
+  min-height: 15px;
+  padding: 1px 5px;
+  border-radius: 4px;
   background: var(--accent);
   color: #111;
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  line-height: 1.05;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
@@ -1249,7 +1254,7 @@ body.is-watch-view .topbar { position: static; }
         <kbd class="search-kbd">/</kbd>
       </form>
 
-      <a class="tg-btn" id="topTgBtn" href="https://t.me/AniMovieszone" target="_blank" rel="noopener noreferrer" aria-label="Join us on Telegram" title="Join us on Telegram">
+      <a class="tg-btn" id="topTgBtn" href="https://t.me/animovieszoneflix" target="_blank" rel="noopener noreferrer" aria-label="Join us on Telegram" title="Join us on Telegram">
         <svg width="19" height="19" fill="currentColor" viewBox="0 0 24 24">
           <path d="M21.94 4.66c.29-1.2-.43-1.67-1.22-1.37L3.1 10.09c-1.2.48-1.19 1.15-.22 1.45l4.52 1.41 10.46-6.6c.49-.3.94-.14.57.19L10.02 14.1l-.33 4.67c.48 0 .69-.22.96-.48l2.3-2.24 4.78 3.53c.88.49 1.51.24 1.73-.81L21.94 4.66z"/>
         </svg>
@@ -1271,7 +1276,7 @@ body.is-watch-view .topbar { position: static; }
         <button type="button" data-legal="DMCA">DMCA</button>
         <button type="button" data-legal="Disclaimer">Disclaimer</button>
       </nav>
-      <a class="foot-tg" href="https://t.me/AniMovieszone" target="_blank" rel="noopener noreferrer"><svg width="17" height="17" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 15.27l-.4 5.6c.57 0 .82-.25 1.12-.54l2.69-2.57 5.57 4.08c1.02.57 1.75.27 2.02-.94l3.66-17.15c.33-1.51-.55-2.1-1.54-1.73L1.4 9.98C-.07 10.55-.05 11.37 1.15 11.74l5.5 1.71L19.43 5.4c.6-.4 1.15-.18.7.22z"/></svg><span>Join Telegram</span></a>
+      <a class="foot-tg" href="https://t.me/animovieszoneflix" target="_blank" rel="noopener noreferrer"><svg width="17" height="17" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.78 15.27l-.4 5.6c.57 0 .82-.25 1.12-.54l2.69-2.57 5.57 4.08c1.02.57 1.75.27 2.02-.94l3.66-17.15c.33-1.51-.55-2.1-1.54-1.73L1.4 9.98C-.07 10.55-.05 11.37 1.15 11.74l5.5 1.71L19.43 5.4c.6-.4 1.15-.18.7.22z"/></svg><span>Join Telegram</span></a>
     </footer>
   </div>
 
@@ -1291,7 +1296,7 @@ body.is-watch-view .topbar { position: static; }
       <div class="uc-modal-badge"><i class="fa-brands fa-telegram"></i></div>
       <h3 id="ucJoinTitle">Join Our Updates Channel</h3>
       <p id="ucJoinDesc">Get instant alerts for new releases, episodes, and mirror links.</p>
-      <a id="ucJoinBtn" class="uc-modal-join" href="https://t.me/AniMovieszone" target="_blank" rel="noopener noreferrer">
+      <a id="ucJoinBtn" class="uc-modal-join" href="https://t.me/animovieszoneflix" target="_blank" rel="noopener noreferrer">
         <i class="fa-brands fa-telegram"></i> Join Telegram Channel
       </a>
     </div>
