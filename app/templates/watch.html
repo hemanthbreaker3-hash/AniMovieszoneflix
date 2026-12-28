@@ -10742,13 +10742,25 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     var subMenu = document.getElementById('mpSubMenu');
     var qualMenu = document.getElementById('mpQualityMenu');
 
+    var INITIAL_FILE_DURATION = Number({{ ((file.tracks_info.duration if file and file.tracks_info else 0) or (file.duration if file else 0) or 0)|tojson }}) || 0;
     var activeAudioIdx = -1;
     var activeSubTrack = null;
     var triggerTrackLoad = null;
     var seekBaseOffset = 0;
-    var knownDuration = 0;
+    var knownDuration = INITIAL_FILE_DURATION;
     var isSeeking = false;
+    var seekLockUntil = 0;
+    var pendingSeekTarget = null;
     var signedQuery = '';
+
+    function getTotalDuration() {
+      if (isFinite(knownDuration) && knownDuration > 0) return knownDuration;
+      if (isFinite(vid.duration) && vid.duration > 0) {
+        if (seekBaseOffset === 0) knownDuration = vid.duration;
+        return seekBaseOffset === 0 ? vid.duration : (seekBaseOffset + vid.duration);
+      }
+      return 0;
+    }
 
     function attachSyncedSubtitle(sc) {
       try {
@@ -10785,7 +10797,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     function updateSeekFill(pct) {
       var bufPct = pct;
       try {
-        var dur = knownDuration || vid.duration || 0;
+        var dur = getTotalDuration();
         if (dur > 0 && vid.buffered && vid.buffered.length > 0) {
           var bEnd = seekBaseOffset + vid.buffered.end(vid.buffered.length - 1);
           bufPct = Math.max(pct, Math.min(100, (bEnd / dur) * 100));
@@ -10795,7 +10807,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     }
     vid.addEventListener('progress', function () {
       if (!isSeeking) {
-        var dur = knownDuration || vid.duration || 0;
+        var dur = getTotalDuration();
         var cur = seekBaseOffset + (vid.currentTime || 0);
         if (dur > 0) updateSeekFill(Math.min(100, (cur / dur) * 100));
       }
@@ -10842,11 +10854,18 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       if (vid.paused) vid.play().catch(function () {}); else vid.pause();
     }
     var remuxSeekDebounce = null;
+    function getLogicalTime() {
+      if (pendingSeekTarget !== null && Date.now() < seekLockUntil) return pendingSeekTarget;
+      return seekBaseOffset + (vid.currentTime || 0);
+    }
     function doSeek(targetSec) {
       var sc = getShortCode();
-      var dur = knownDuration || (isFinite(vid.duration) ? vid.duration : 0) || 0;
+      var dur = getTotalDuration();
       if (dur > 0) targetSec = Math.min(Math.max(0, dur - 0.25), Math.max(0, targetSec));
       else targetSec = Math.max(0, targetSec);
+
+      pendingSeekTarget = targetSec;
+      seekLockUntil = Date.now() + 1200;
 
       // Immediate zero-lag seekbar & time UI update (never snaps back)
       if (dur > 0) {
@@ -10859,16 +10878,10 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         if (typeof triggerTrackLoad === 'function') triggerTrackLoad();
       }
 
-      // Fast-path 1: Native HTTP 206 Range stream (instant browser seek)
+      // Fast-path 1: Native HTTP 206 Range stream (instant full-timeline browser seek)
       if (activeAudioIdx < 0 && seekBaseOffset === 0 && isFinite(vid.duration) && vid.duration > 0) {
         clearTimeout(remuxSeekDebounce);
-        try {
-          if (typeof vid.fastSeek === 'function' && Math.abs((vid.currentTime || 0) - targetSec) > 15) {
-            vid.currentTime = targetSec;
-          } else {
-            vid.currentTime = targetSec;
-          }
-        } catch (_) {}
+        try { vid.currentTime = targetSec; } catch (_) {}
         return;
       }
 
@@ -10884,11 +10897,11 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         }
       }
 
-      // Fast-path 3: Debounced instant-keyframe remux seek (prevents rapid-tap FFmpeg storms)
+      // Fast-path 3: Debounced instant-keyframe remux seek (full timeline, multi-audio & lip-synced subtitles)
       clearTimeout(remuxSeekDebounce);
       remuxSeekDebounce = setTimeout(function () {
         seekBaseOffset = targetSec;
-        var qs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + canHevc + '&mkv=0&a=' + Math.max(0, activeAudioIdx) + '&start=' + seekBaseOffset.toFixed(1);
+        var qs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + canHevc + '&mkv=0&a=' + Math.max(0, activeAudioIdx) + (seekBaseOffset > 0.5 ? '&start=' + seekBaseOffset.toFixed(1) : '');
         vid.src = '/api/main-stream/' + sc + qs;
         vid.load();
         attachSyncedSubtitle(sc);
@@ -10929,8 +10942,8 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     wrap.tabIndex = 0;
     wrap.addEventListener('keydown', function (e) {
       var k = e.key || '';
-      if (k === 'ArrowLeft') doSeek((seekBaseOffset + vid.currentTime) - 10);
-      else if (k === 'ArrowRight') doSeek((seekBaseOffset + vid.currentTime) + 10);
+      if (k === 'ArrowLeft') doSeek(getLogicalTime() - 10);
+      else if (k === 'ArrowRight') doSeek(getLogicalTime() + 10);
       else if (k === ' ' || k === 'MediaPlayPause') { e.preventDefault(); togglePlay(); }
     });
 
@@ -10939,13 +10952,15 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     vid.addEventListener('volumechange', syncMuteUI);
     vid.addEventListener('loadedmetadata', function () {
       if (isFinite(vid.duration) && vid.duration > 0 && seekBaseOffset === 0) knownDuration = vid.duration;
-      var rem = Math.max(0, (knownDuration || vid.duration || 0) - seekBaseOffset);
+      var rem = Math.max(0, (getTotalDuration()) - seekBaseOffset);
       timeLbl.textContent = fmt(rem);
     });
+    vid.addEventListener('playing', function () { seekLockUntil = 0; pendingSeekTarget = null; });
+    vid.addEventListener('seeked', function () { seekLockUntil = 0; pendingSeekTarget = null; });
     vid.addEventListener('timeupdate', function () {
-      if (isSeeking) return;
+      if (isSeeking || Date.now() < seekLockUntil) return;
       var cur = seekBaseOffset + (vid.currentTime || 0);
-      var dur = knownDuration || vid.duration || 0;
+      var dur = getTotalDuration();
       if (dur > 0) {
         var rem = Math.max(0, dur - cur);
         timeLbl.textContent = fmt(rem);
@@ -10963,16 +10978,18 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       } catch (_) {}
     });
 
+    seekRange.addEventListener('touchstart', function (e) { e.stopPropagation(); isSeeking = true; }, { passive: true });
+    seekRange.addEventListener('mousedown', function (e) { e.stopPropagation(); isSeeking = true; });
     seekRange.addEventListener('input', function () {
       isSeeking = true;
       var pct = Number(seekRange.value) / 10;
       updateSeekFill(pct);
-      var dur = knownDuration || vid.duration || 0;
+      var dur = getTotalDuration();
       if (dur > 0) timeLbl.textContent = fmt(Math.max(0, dur - (pct / 100) * dur));
     });
     seekRange.addEventListener('change', function () {
       isSeeking = false;
-      var dur = knownDuration || vid.duration || 0;
+      var dur = getTotalDuration();
       if (dur > 0) doSeek((Number(seekRange.value) / 1000) * dur);
     });
 
@@ -11156,7 +11173,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         applyVolumePct(gStartVal + deltaV);
       } else if (gMode === 'seek') {
         var deltaS = (dx / Math.max(200, rect2.width)) * 120;
-        var dur = knownDuration || vid.duration || 0;
+        var dur = getTotalDuration();
         gSeekTarget = Math.max(0, dur > 0 ? Math.min(dur, gStartVal + deltaS) : gStartVal + deltaS);
         var sign = deltaS >= 0 ? '+' : '';
         showHud('⏩', fmt(gSeekTarget) + ' (' + sign + Math.round(deltaS) + 's)', dur > 0 ? (gSeekTarget / dur) * 100 : null);
@@ -11177,7 +11194,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         clearTimeout(singleTapTimer);
         lastTapTime = 0;
         var isRight = (cx - rect.left) >= rect.width * 0.5;
-        doSeek((seekBaseOffset + (vid.currentTime || 0)) + (isRight ? 10 : -10));
+        doSeek(getLogicalTime() + (isRight ? 10 : -10));
         showHud(isRight ? '⏩' : '⏪', isRight ? '+10s' : '-10s', null);
       } else {
         lastTapTime = now;
@@ -11406,11 +11423,14 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       }
 
       // Reset per-video track state cleanly (important when switching episodes/qualities in-place)
+      clearTimeout(remuxSeekDebounce);
       remuxUsed = false;
       activeAudioIdx = -1;
       activeSubTrack = null;
       seekBaseOffset = 0;
-      knownDuration = 0;
+      seekLockUntil = 0;
+      pendingSeekTarget = null;
+      knownDuration = overrideSc ? 0 : INITIAL_FILE_DURATION;
       try {
         vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
         Array.from(vid.textTracks || []).forEach(function (t) { t.mode = 'disabled'; });
@@ -11452,7 +11472,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         tracksFetched = true;
         fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
           if (!info || getShortCode() !== sc) return;
-          if (info.format && info.format.duration) knownDuration = Number(info.format.duration) || knownDuration;
+          var _probeDur = Number(info.duration || (info.format && info.format.duration) || 0); if (isFinite(_probeDur) && _probeDur > 0) { knownDuration = _probeDur; var _curNow = seekBaseOffset + (vid.currentTime || 0); timeLbl.textContent = fmt(Math.max(0, knownDuration - _curNow)); }
           // If primary audio is AC3/EAC3/DTS/TrueHD (browsers play it silently), switch seamlessly to copy-remux
           try {
             var _a0 = (info.audio_tracks || [])[0];
@@ -11503,7 +11523,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 
                   // Universal server copy-remux switch (zero re-encode on video, lip-synced subtitles)
                   activeAudioIdx = item.origIdx;
-                  var resumeAt = seekBaseOffset + (vid.currentTime || 0);
+                  var resumeAt = getLogicalTime();
                   seekBaseOffset = resumeAt;
                   var qs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + canHevc + '&mkv=0&a=' + item.origIdx + (resumeAt > 0.5 ? '&start=' + resumeAt.toFixed(1) : '');
                   vid.src = '/api/main-stream/' + sc + qs;

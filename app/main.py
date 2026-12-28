@@ -1798,7 +1798,7 @@ async def api_main_stream(
         "-avoid_negative_ts", "make_zero",
         "-max_interleave_delta", "0",
         "-flush_packets", "1",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset",
         "-f", "mp4",
         "pipe:1",
     ]
