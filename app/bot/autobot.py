@@ -34,11 +34,13 @@ _STOPWORDS = {
     "you", "me", "my", "please", "pls", "plz", "good", "morning", "night",
 }
 
+# Shared lightweight cache of ONLY (title, slug) pairs across all autobots.
 _TITLE_CACHE_TTL = 60.0
 _title_cache_docs: list[tuple[str, str, str, set[str]]] = []
 _title_cache_ts: float = 0.0
 _title_cache_lock = asyncio.Lock()
 
+# Bounded per-bot choice map size to prevent unbounded memory growth.
 _MAX_CHOICES_PER_BOT = 4000
 _MAX_RESULT_BUTTONS = 40
 _ADMIN_CHECK_TTL = 60.0
@@ -58,6 +60,7 @@ def _score(query_norm: str, query_tokens: set[str], title_norm: str, title_token
         return 0.0
     if query_norm == title_norm:
         return 1.0
+    # Phrase substring match on page title only.
     if len(query_norm) >= 2 and re.search(rf"(?<![a-z0-9]){re.escape(query_norm)}(?![a-z0-9])", title_norm):
         return 0.96
     if len(query_norm) >= 3 and query_norm in title_norm:
@@ -65,6 +68,7 @@ def _score(query_norm: str, query_tokens: set[str], title_norm: str, title_token
     if len(title_norm) >= 4 and len(query_norm) <= len(title_norm) + 24 and title_norm in query_norm:
         return 0.89
 
+    # Meaningful token overlap (avoids noisy single-word stopword matches).
     if query_tokens and title_tokens:
         common = query_tokens & title_tokens
         if common:
@@ -77,6 +81,7 @@ def _score(query_norm: str, query_tokens: set[str], title_norm: str, title_token
             elif q_cov >= 0.75:
                 return 0.78 + 0.12 * min(q_cov, t_cov)
 
+    # Strict fuzzy ratio only for reasonably long queries so casual chat stays silent.
     if len(query_norm) >= 5 and len(title_norm) >= 4:
         ratio = difflib.SequenceMatcher(None, query_norm, title_norm).ratio()
         if ratio >= 0.76:
@@ -390,6 +395,7 @@ class AutoBotManager:
         if not _TOKEN_RE.fullmatch(token):
             raise ValueError("Invalid bot token format. Copy the exact token from @BotFather.")
 
+        # Validate token live through Telegram before saving or launching.
         probe = Client(
             name=f"autobot_validate_{hashlib.sha1(token.encode()).hexdigest()[:10]}",
             api_id=settings.API_ID,

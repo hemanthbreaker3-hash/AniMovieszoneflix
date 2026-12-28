@@ -44,7 +44,7 @@ class SessionManager:
         if self.bot_client is not None:
             return
         self.bot_client = Client(
-            name="AniMovieszoneflix_bot",
+            name="HITLER YT_bot",
             api_id=settings.API_ID,
             api_hash=settings.API_HASH,
             bot_token=settings.BOT_TOKEN,
@@ -65,7 +65,7 @@ class SessionManager:
         if self.bot_client is None:
             self.prepare_bot()
         await self.bot_client.start()
-        logger.info("AniMovieszoneflix primary bot client started (cbgram)")
+        logger.info("HITLER YT primary bot client started (cbgram)")
         await self.register_bot_commands()
 
         # Always include primary bot client in the streaming pool
@@ -91,7 +91,7 @@ class SessionManager:
                 kwargs = {"proxy": to_pyrogram_proxy(proxy_doc)} if proxy_doc else {}
                 try:
                     client = Client(
-                        name=f"AniMovieszoneflix_user_{i}",
+                        name=f"HITLER YT_user_{i}",
                         api_id=settings.API_ID,
                         api_hash=settings.API_HASH,
                         session_string=session_str,
@@ -402,7 +402,7 @@ class SessionManager:
             proxy_doc = self._next_proxy()
             kwargs = {"proxy": to_pyrogram_proxy(proxy_doc)} if proxy_doc else {}
             candidate = Client(
-                name=f"AniMovieszoneflix_helper_{bot_prefix}_{len(self.helper_bots) + 1}",
+                name=f"HITLER YT_helper_{bot_prefix}_{len(self.helper_bots) + 1}",
                 api_id=settings.API_ID,
                 api_hash=settings.API_HASH,
                 bot_token=clean_token,
@@ -626,6 +626,7 @@ class SessionManager:
         if len(raw) < 40 or any(ch.isspace() for ch in raw):
             return {"ok": False, "error": "Invalid session string format. Paste a single-line Pyrogram/cbgram session string."}
 
+        # Test & start new user client (direct first for max speed, proxy fallback only if needed)
         new_client = None
         last_err = None
         for attempt in range(2):
@@ -656,6 +657,7 @@ class SessionManager:
             return {"ok": False, "error": f"Could not connect session string: {last_err}"}
 
         cand, me, used_proxy = new_client
+        # Stop previous panel user client cleanly
         old = self.panel_user_client
         if old is not None:
             self.clients = [c for c in self.clients if c is not old]
@@ -681,6 +683,7 @@ class SessionManager:
         }
         self.panel_user_meta = meta
 
+        # Place active user session FIRST in streaming pool (highest priority for speed!)
         self.clients = [c for c in self.clients if c is not cand]
         self.clients.insert(0, cand)
         try:

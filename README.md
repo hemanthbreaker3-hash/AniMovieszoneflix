@@ -1,4 +1,4 @@
-# AniMovieszoneflix — Anime, Movies & Streaming Platform + Telegram Bot
+# HITLER YT — Anime, Movies & Streaming Platform + Telegram Bot
 
 A full-stack **Anime, Movies & Web Series** streaming platform and **Telegram Bot** powered by **FastAPI**, **MongoDB**, **cbgram (Pyrogram)**, and **Movi Player** (WASM + WebCodecs). Designed for high-speed parallel Telegram streaming, universal download-to-watch compatibility, and serverless frontend hosting on **Vercel** or **Cloudflare Pages**.
 
@@ -56,7 +56,7 @@ Copy `.env.example` to `.env` and configure the required variables:
 | `BOT_TOKEN` | Yes | Main Telegram Bot token from [@BotFather](https://t.me/BotFather) |
 | `OWNER_ID` | Yes | Numeric Telegram user ID of the bot owner |
 | `MONGODB_URI` | Yes | MongoDB connection string |
-| `DATABASE_NAME` | Yes | MongoDB database name (e.g. `animovieszoneflix_db`) |
+| `DATABASE_NAME` | Yes | MongoDB database name (e.g. `hitler_yt_db`) |
 | `TMDB_API_KEY` | Yes | TMDB API v3 key for posters, backdrops & metadata |
 | `BASE_URL` | No | Public HTTPS URL of your VPS/tunnel (can be set via `/baseurl`) |
 | `PORT` | No | Web server port (default: `8000`) |
@@ -76,7 +76,7 @@ Copy `.env.example` to `.env` and configure the required variables:
 ### 2. Setup
 ```bash
 git clone <your-repo-url>
-cd AniMovieszoneflix-main
+cd Hitler-yt-main
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
