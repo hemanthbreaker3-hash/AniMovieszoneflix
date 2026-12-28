@@ -2,7 +2,7 @@ from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse, Response, StreamingResponse
 from app.database.connection import (
     settings,
     files_col,
@@ -53,6 +53,7 @@ import time
 import secrets
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -756,7 +757,7 @@ async def watch_page(request: Request, short_code: str):
         if file_data and not str(file_data.get("short_code") or "").startswith("ext_"):
             from app.streamer.engine import prewarm_stream_head
             _pw_clients = session_manager.get_all_clients()
-            if _pw_clients or main_bot:
+            if _pw_clients or session_manager.bot_client:
                 asyncio.create_task(
                     prewarm_stream_head(
                         clients=_pw_clients,
@@ -766,7 +767,7 @@ async def watch_page(request: Request, short_code: str):
                         file_id=file_data.get("file_id"),
                         storage_chat_id=file_data.get("storage_chat_id"),
                         storage_message_id=file_data.get("storage_message_id"),
-                        bot_client=main_bot,
+                        bot_client=session_manager.bot_client,
                         short_code=str(file_data.get("short_code") or short_code),
                     )
                 )
@@ -1760,14 +1761,18 @@ async def api_main_stream(
         return RedirectResponse(url=f"/stream/{short_code}", status_code=307)
 
     src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
-    # Ultra-low-latency FFmpeg startup flags: 1MB probe + 1s analyze + immediate packet flush
+    # Zero-delay seek & startup flags: fast keyframe jump (-noaccurate_seek), 256KB seek probe, HTTP range seekable
+    _is_seek = start > 0.5
     cmd = [
         "ffmpeg", "-nostdin", "-loglevel", "error",
-        "-probesize", "1048576", "-analyzeduration", "1000000",
-        "-fflags", "+genpts+discardcorrupt+nobuffer",
+        "-probesize", "262144" if _is_seek else "524288",
+        "-analyzeduration", "300000" if _is_seek else "600000",
+        "-fflags", "+genpts+discardcorrupt+nobuffer+fastseek",
+        "-seekable", "1",
+        "-reconnect", "1", "-reconnect_streamed", "1",
     ]
-    if start > 0.5:
-        cmd += ["-ss", f"{max(0.0, float(start)):.2f}"]
+    if _is_seek:
+        cmd += ["-noaccurate_seek", "-ss", f"{max(0.0, float(start)):.2f}"]
     cmd += ["-i", src_url, "-map", "0:v:0"]
     if a >= 0:
         cmd += ["-map", f"0:a:{a}"]
@@ -1790,8 +1795,10 @@ async def api_main_stream(
         cmd += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
 
     cmd += [
+        "-avoid_negative_ts", "make_zero",
+        "-max_interleave_delta", "0",
         "-flush_packets", "1",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart",
         "-f", "mp4",
         "pipe:1",
     ]
@@ -1809,7 +1816,7 @@ async def api_main_stream(
                 if await request.is_disconnected():
                     break
                 # Flush tiny 32KB chunks first for sub-second first frame, then 128KB steady-state
-                read_sz = 32768 if chunk_idx < 16 else 131072
+                read_sz = 16384 if chunk_idx < 24 else 131072
                 chunk = await proc.stdout.read(read_sz)
                 if not chunk:
                     break
