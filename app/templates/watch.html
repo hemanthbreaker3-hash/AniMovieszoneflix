@@ -10754,12 +10754,19 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     var signedQuery = '';
 
     function getTotalDuration() {
-      if (isFinite(knownDuration) && knownDuration > 0) return knownDuration;
+      var d = (isFinite(knownDuration) && knownDuration > 0) ? knownDuration : 0;
       if (isFinite(vid.duration) && vid.duration > 0) {
-        if (seekBaseOffset === 0) knownDuration = vid.duration;
-        return seekBaseOffset === 0 ? vid.duration : (seekBaseOffset + vid.duration);
+        var vd = (seekBaseOffset === 0) ? vid.duration : (seekBaseOffset + vid.duration);
+        if (vd > d) {
+          d = vd;
+          if (seekBaseOffset === 0) knownDuration = vd;
+        }
       }
-      return 0;
+      return d;
+    }
+    function renderTimeLabel(curSec, durSec) {
+      if (durSec > 0) timeLbl.textContent = fmt(curSec) + ' / ' + fmt(durSec);
+      else timeLbl.textContent = fmt(curSec);
     }
 
     function attachSyncedSubtitle(sc) {
@@ -10872,7 +10879,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         var pctNow = Math.min(100, Math.max(0, (targetSec / dur) * 100));
         seekRange.value = String(Math.round(pctNow * 10));
         updateSeekFill(pctNow);
-        timeLbl.textContent = fmt(Math.max(0, dur - targetSec));
+        renderTimeLabel(targetSec, dur);
       } else {
         timeLbl.textContent = fmt(targetSec);
         if (typeof triggerTrackLoad === 'function') triggerTrackLoad();
@@ -10950,11 +10957,18 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     vid.addEventListener('play', syncPlayUI);
     vid.addEventListener('pause', syncPlayUI);
     vid.addEventListener('volumechange', syncMuteUI);
-    vid.addEventListener('loadedmetadata', function () {
-      if (isFinite(vid.duration) && vid.duration > 0 && seekBaseOffset === 0) knownDuration = vid.duration;
-      var rem = Math.max(0, (getTotalDuration()) - seekBaseOffset);
-      timeLbl.textContent = fmt(rem);
-    });
+    function syncDurationUI() {
+      var dur = getTotalDuration();
+      var cur = seekBaseOffset + (vid.currentTime || 0);
+      renderTimeLabel(cur, dur);
+      if (dur > 0 && !isSeeking) {
+        var pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+        seekRange.value = String(Math.round(pct * 10));
+        updateSeekFill(pct);
+      }
+    }
+    vid.addEventListener('loadedmetadata', syncDurationUI);
+    vid.addEventListener('durationchange', syncDurationUI);
     vid.addEventListener('playing', function () { seekLockUntil = 0; pendingSeekTarget = null; });
     vid.addEventListener('seeked', function () { seekLockUntil = 0; pendingSeekTarget = null; });
     vid.addEventListener('timeupdate', function () {
@@ -10962,13 +10976,12 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       var cur = seekBaseOffset + (vid.currentTime || 0);
       var dur = getTotalDuration();
       if (dur > 0) {
-        var rem = Math.max(0, dur - cur);
-        timeLbl.textContent = fmt(rem);
-        var pct = Math.min(100, (cur / dur) * 100);
+        renderTimeLabel(cur, dur);
+        var pct = Math.min(100, Math.max(0, (cur / dur) * 100));
         seekRange.value = String(Math.round(pct * 10));
         updateSeekFill(pct);
       } else {
-        timeLbl.textContent = fmt(cur);
+        renderTimeLabel(cur, 0);
       }
     });
     vid.addEventListener('ended', function () {
@@ -10985,7 +10998,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       var pct = Number(seekRange.value) / 10;
       updateSeekFill(pct);
       var dur = getTotalDuration();
-      if (dur > 0) timeLbl.textContent = fmt(Math.max(0, dur - (pct / 100) * dur));
+      if (dur > 0) renderTimeLabel((pct / 100) * dur, dur);
     });
     seekRange.addEventListener('change', function () {
       isSeeking = false;
@@ -11472,7 +11485,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         tracksFetched = true;
         fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
           if (!info || getShortCode() !== sc) return;
-          var _probeDur = Number(info.duration || (info.format && info.format.duration) || 0); if (isFinite(_probeDur) && _probeDur > 0) { knownDuration = _probeDur; var _curNow = seekBaseOffset + (vid.currentTime || 0); timeLbl.textContent = fmt(Math.max(0, knownDuration - _curNow)); }
+          var _probeDur = Number(info.duration || (info.format && info.format.duration) || 0); if (isFinite(_probeDur) && _probeDur > knownDuration) { knownDuration = _probeDur; syncDurationUI(); }
           // If primary audio is AC3/EAC3/DTS/TrueHD (browsers play it silently), switch seamlessly to copy-remux
           try {
             var _a0 = (info.audio_tracks || [])[0];
@@ -11584,7 +11597,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       }
       triggerTrackLoad = loadTracksInBackground;
       vid.addEventListener('playing', loadTracksInBackground, { once: true });
-      setTimeout(loadTracksInBackground, 2200);
+      setTimeout(loadTracksInBackground, 600);
     };
   }
 
