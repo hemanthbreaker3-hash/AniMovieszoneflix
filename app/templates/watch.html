@@ -10119,4 +10119,452 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 </script>
 
 
+
+
+
+<style id="dualPlayerModeCss">
+  .p4u-engine-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgba(12, 15, 24, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    margin: 0 4px 0 0;
+    flex-shrink: 0;
+  }
+  .p4u-engine-switch button {
+    border: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .18s ease, color .18s ease;
+  }
+  .p4u-engine-switch button.is-active {
+    background: #ff9000;
+    color: #090b12;
+  }
+  /* Main Custom Player (Zero-WASM, Universal Smart TV + Mobile + Desktop) */
+  #mainCustomPlayerWrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    display: none;
+    overflow: hidden;
+    z-index: 30;
+  }
+  #playerWrapper.engine-main #mainCustomPlayerWrap {
+    display: block !important;
+  }
+  #playerWrapper.engine-main movi-player#moviPlayer,
+  #playerWrapper.engine-main #v175CustomBar,
+  #playerWrapper.engine-main #p4uLockBtn,
+  #playerWrapper.engine-main #p4uCenterPlayBtn,
+  #playerWrapper.engine-main #v205BufPill {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  #mainCustomVideo {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+    object-fit: contain;
+    border: 0;
+    outline: none;
+  }
+  #mainCustomVideo::cue {
+    background: rgba(0, 0, 0, 0.72);
+    color: #ffffff;
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 1.05em;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+  }
+  .mp-main-bar {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    z-index: 40;
+    background: linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.58) 62%, transparent 100%);
+    padding: 16px 12px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: opacity .22s ease, visibility .22s ease;
+  }
+  #mainCustomPlayerWrap.mp-hidden .mp-main-bar,
+  #mainCustomPlayerWrap.mp-hidden .mp-center-btn {
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  .mp-seek-line {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+  }
+  .mp-seek-range {
+    flex: 1 1 auto; height: 4px; accent-color: #ff9000; cursor: pointer;
+    margin: 0;
+  }
+  .mp-time-lbl {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px; color: rgba(255,255,255,0.82); white-space: nowrap;
+  }
+  .mp-btn-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .mp-btn-group {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .mp-btn {
+    border: 0; background: transparent; color: #fff; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px; font-weight: 700; padding: 4px 5px; border-radius: 6px;
+    white-space: nowrap;
+  }
+  .mp-btn:hover { background: rgba(255,255,255,0.12); }
+  .mp-btn svg { width: 19px; height: 19px; fill: currentColor; }
+  .mp-btn.mp-amber { color: #ff9000; }
+  .mp-center-btn {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    z-index: 38; width: 58px; height: 58px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(12,15,24,0.72); color: #fff;
+    display: grid; place-items: center; cursor: pointer;
+    transition: opacity .2s ease;
+  }
+  .mp-center-btn svg { width: 28px; height: 28px; fill: #fff; }
+  .mp-menu {
+    position: absolute; right: 10px; bottom: 58px; z-index: 48;
+    min-width: 170px; max-width: min(260px, calc(100% - 20px));
+    max-height: calc(100% - 70px); overflow-y: auto;
+    background: rgba(10, 12, 18, 0.96);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 12px; padding: 6px;
+    display: none; flex-direction: column; gap: 2px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.75);
+  }
+  .mp-menu.open { display: flex; }
+  .mp-menu-title {
+    font-size: 10px; font-weight: 800; letter-spacing: .08em;
+    text-transform: uppercase; color: #ff9000; padding: 4px 8px;
+  }
+  .mp-menu button {
+    border: 0; background: transparent; color: #eef2f9;
+    text-align: left; padding: 7px 9px; border-radius: 8px;
+    font-size: 12.5px; cursor: pointer; font-weight: 600;
+  }
+  .mp-menu button:hover { background: rgba(255,255,255,0.1); }
+  .mp-menu button.active { background: rgba(255,144,0,0.22); color: #ffb84d; }
+</style>
+
+<script id="dualPlayerModeScript">
+(function initDualPlayerEngine() {
+  var ENGINE_KEY = 'p4u_player_engine';
+  var qsEngine = new URLSearchParams(location.search).get('player');
+  var currentEngine = (qsEngine === 'main' || qsEngine === 'branding')
+    ? qsEngine
+    : (localStorage.getItem(ENGINE_KEY) || 'branding');
+
+  function getShortCode() {
+    try { if (typeof SHORT_CODE === 'string' && SHORT_CODE) return SHORT_CODE; } catch (_) {}
+    return (location.pathname.split('/watch/')[1] || '').split('?')[0].split('/')[0];
+  }
+
+  function fmt(sec) {
+    sec = Number(sec);
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+    var ss = s < 10 ? '0' + s : '' + s;
+    return h > 0 ? (h + ':' + (m < 10 ? '0' + m : m) + ':' + ss) : (m + ':' + ss);
+  }
+
+  function buildMainPlayerDOM(stage) {
+    if (document.getElementById('mainCustomPlayerWrap')) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'mainCustomPlayerWrap';
+    wrap.innerHTML = ''
+      + '<video id="mainCustomVideo" playsinline webkit-playsinline x5-playsinline preload="auto" crossorigin="anonymous"></video>'
+      + '<button type="button" class="mp-center-btn" id="mpCenterBtn" aria-label="Play or Pause">'
+      + '  <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'
+      + '</button>'
+      + '<div class="mp-menu" id="mpAudioMenu"><div class="mp-menu-title">Audio Tracks</div><div id="mpAudioList"></div></div>'
+      + '<div class="mp-menu" id="mpSubMenu"><div class="mp-menu-title">Subtitles</div><div id="mpSubList"></div></div>'
+      + '<div class="mp-menu" id="mpSpeedMenu"><div class="mp-menu-title">Speed</div>'
+      + '  <button data-spd="0.75">0.75x</button><button data-spd="1" class="active">1x (Normal)</button>'
+      + '  <button data-spd="1.25">1.25x</button><button data-spd="1.5">1.5x</button><button data-spd="2">2x</button>'
+      + '</div>'
+      + '<div class="mp-main-bar" id="mpMainBar">'
+      + '  <div class="mp-seek-line">'
+      + '    <span class="mp-time-lbl" id="mpCurTime">0:00</span>'
+      + '    <input type="range" class="mp-seek-range" id="mpSeekRange" min="0" max="1000" value="0" aria-label="Seek">'
+      + '    <span class="mp-time-lbl" id="mpDurTime">0:00</span>'
+      + '  </div>'
+      + '  <div class="mp-btn-row">'
+      + '    <div class="mp-btn-group">'
+      + '      <button type="button" class="mp-btn" id="mpPlayBtn" aria-label="Play/Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>'
+      + '      <button type="button" class="mp-btn" id="mpBack10">-10s</button>'
+      + '      <button type="button" class="mp-btn" id="mpFwd10">+10s</button>'
+      + '      <button type="button" class="mp-btn" id="mpMuteBtn" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg></button>'
+      + '    </div>'
+      + '    <div class="mp-btn-group">'
+      + '      <button type="button" class="mp-btn mp-amber" id="mpAudioBtn">AUD</button>'
+      + '      <button type="button" class="mp-btn" id="mpSubBtn">CC</button>'
+      + '      <button type="button" class="mp-btn" id="mpSpeedBtn">1x</button>'
+      + '      <button type="button" class="mp-btn" id="mpFsBtn" aria-label="Fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg></button>'
+      + '    </div>'
+      + '  </div>'
+      + '</div>';
+    stage.appendChild(wrap);
+
+    var vid = document.getElementById('mainCustomVideo');
+    var playBtn = document.getElementById('mpPlayBtn');
+    var centerBtn = document.getElementById('mpCenterBtn');
+    var seekRange = document.getElementById('mpSeekRange');
+    var curLbl = document.getElementById('mpCurTime');
+    var durLbl = document.getElementById('mpDurTime');
+    var audioBtn = document.getElementById('mpAudioBtn');
+    var subBtn = document.getElementById('mpSubBtn');
+    var speedBtn = document.getElementById('mpSpeedBtn');
+    var audioMenu = document.getElementById('mpAudioMenu');
+    var subMenu = document.getElementById('mpSubMenu');
+    var speedMenu = document.getElementById('mpSpeedMenu');
+    var activeAudioIdx = -1;
+    var seekBaseOffset = 0;
+    var knownDuration = 0;
+    var isSeeking = false;
+    var signedQuery = '';
+
+    function closeMenus(except) {
+      [audioMenu, subMenu, speedMenu].forEach(function (m) { if (m && m !== except) m.classList.remove('open'); });
+    }
+    function syncIcons() {
+      var paused = vid.paused;
+      var svg = paused ? '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+      playBtn.innerHTML = svg;
+      centerBtn.style.display = paused ? 'grid' : 'none';
+    }
+    function togglePlay() {
+      if (vid.paused) vid.play().catch(function () {}); else vid.pause();
+    }
+
+    // Tap to hide/show controls
+    vid.addEventListener('click', function () {
+      if (audioMenu.classList.contains('open') || subMenu.classList.contains('open') || speedMenu.classList.contains('open')) {
+        closeMenus(null);
+        return;
+      }
+      wrap.classList.toggle('mp-hidden');
+    });
+    playBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
+    centerBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
+    document.getElementById('mpBack10').addEventListener('click', function (e) { e.stopPropagation(); doSeek(Math.max(0, (seekBaseOffset + vid.currentTime) - 10)); });
+    document.getElementById('mpFwd10').addEventListener('click', function (e) { e.stopPropagation(); doSeek((seekBaseOffset + vid.currentTime) + 10); });
+    document.getElementById('mpMuteBtn').addEventListener('click', function (e) { e.stopPropagation(); vid.muted = !vid.muted; });
+    document.getElementById('mpFsBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      else (stage.requestFullscreen || stage.webkitRequestFullscreen || function(){}).call(stage);
+    });
+
+    vid.addEventListener('play', syncIcons);
+    vid.addEventListener('pause', syncIcons);
+    vid.addEventListener('loadedmetadata', function () {
+      if (isFinite(vid.duration) && vid.duration > 0 && seekBaseOffset === 0) knownDuration = vid.duration;
+      durLbl.textContent = fmt(knownDuration || vid.duration || 0);
+    });
+    vid.addEventListener('timeupdate', function () {
+      if (isSeeking) return;
+      var cur = seekBaseOffset + (vid.currentTime || 0);
+      var dur = knownDuration || vid.duration || 0;
+      curLbl.textContent = fmt(cur);
+      if (dur > 0) {
+        durLbl.textContent = fmt(dur);
+        seekRange.value = String(Math.min(1000, Math.round((cur / dur) * 1000)));
+      }
+    });
+    vid.addEventListener('ended', function () {
+      try {
+        if (typeof window.__triggerAutoNext === 'function') window.__triggerAutoNext();
+        else { var n = document.getElementById('nextGroupBtn'); if (n && !n.disabled) n.click(); }
+      } catch (_) {}
+    });
+
+    function doSeek(targetSec) {
+      var sc = getShortCode();
+      if (activeAudioIdx < 0 && seekBaseOffset === 0 && isFinite(vid.duration) && vid.duration > 0) {
+        vid.currentTime = Math.min(vid.duration, Math.max(0, targetSec));
+        return;
+      }
+      // Server-side fast keyframe seek when using audio-remux stream
+      seekBaseOffset = Math.max(0, targetSec);
+      var qs = (signedQuery ? signedQuery + '&' : '?') + 'a=' + Math.max(0, activeAudioIdx) + '&start=' + seekBaseOffset.toFixed(1);
+      vid.src = '/api/main-stream/' + sc + qs;
+      vid.play().catch(function () {});
+    }
+
+    seekRange.addEventListener('input', function () {
+      isSeeking = true;
+      var dur = knownDuration || vid.duration || 0;
+      if (dur > 0) curLbl.textContent = fmt((Number(seekRange.value) / 1000) * dur);
+    });
+    seekRange.addEventListener('change', function () {
+      isSeeking = false;
+      var dur = knownDuration || vid.duration || 0;
+      if (dur > 0) doSeek((Number(seekRange.value) / 1000) * dur);
+    });
+
+    audioBtn.addEventListener('click', function (e) { e.stopPropagation(); closeMenus(audioMenu); audioMenu.classList.toggle('open'); });
+    subBtn.addEventListener('click', function (e) { e.stopPropagation(); closeMenus(subMenu); subMenu.classList.toggle('open'); });
+    speedBtn.addEventListener('click', function (e) { e.stopPropagation(); closeMenus(speedMenu); speedMenu.classList.toggle('open'); });
+    speedMenu.querySelectorAll('button[data-spd]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var s = Number(b.getAttribute('data-spd') || 1);
+        vid.playbackRate = s;
+        speedBtn.textContent = s + 'x';
+        speedMenu.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+        closeMenus(null);
+      });
+    });
+
+    // Load signed token + tracks (audio & subtitles)
+    window.__startMainCustomPlayer = function () {
+      var sc = getShortCode();
+      if (!sc) return;
+      var mpEl = document.getElementById('moviPlayer');
+      if (mpEl) { try { if (typeof mpEl.pause === 'function') mpEl.pause(); } catch (_) {} }
+
+      fetch('/api/stream-token/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (tok) {
+        if (tok && tok.sig && tok.exp) signedQuery = '?exp=' + tok.exp + '&sig=' + tok.sig;
+        var baseUrl = (tok && tok.stream_url) ? tok.stream_url : ('/stream/' + sc + signedQuery);
+        if (!vid.src || vid.src.indexOf(sc) === -1) {
+          vid.src = baseUrl;
+          vid.load();
+          vid.play().catch(function () {});
+        }
+      });
+
+      fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
+        if (!info) return;
+        if (info.format && info.format.duration) knownDuration = Number(info.format.duration) || knownDuration;
+        var aList = document.getElementById('mpAudioList');
+        var aTracks = info.audio_tracks || [];
+        if (aList) {
+          aList.innerHTML = '';
+          if (!aTracks.length) {
+            aList.innerHTML = '<button class="active">Default Audio</button>';
+          } else {
+            aTracks.forEach(function (tr, i) {
+              var lbl = (tr.title || tr.language || ('Track ' + (i + 1))).trim();
+              var b = document.createElement('button');
+              b.textContent = lbl;
+              if (i === 0) { b.classList.add('active'); audioBtn.textContent = (tr.language || lbl).slice(0, 3).toUpperCase(); }
+              b.addEventListener('click', function (e) {
+                e.stopPropagation();
+                activeAudioIdx = i;
+                var resumeAt = seekBaseOffset + (vid.currentTime || 0);
+                seekBaseOffset = resumeAt;
+                audioBtn.textContent = (tr.language || lbl).slice(0, 3).toUpperCase();
+                aList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+                var qs = (signedQuery ? signedQuery + '&' : '?') + 'a=' + i + '&start=' + resumeAt.toFixed(1);
+                vid.src = '/api/main-stream/' + sc + qs;
+                vid.play().catch(function () {});
+                closeMenus(null);
+              });
+              aList.appendChild(b);
+            });
+          }
+        }
+        var sList = document.getElementById('mpSubList');
+        var sTracks = info.subtitle_tracks || [];
+        if (sList) {
+          sList.innerHTML = '';
+          var offBtn = document.createElement('button');
+          offBtn.textContent = 'Off';
+          offBtn.classList.add('active');
+          offBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            Array.from(vid.textTracks || []).forEach(function (t) { t.mode = 'disabled'; });
+            sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === offBtn); });
+            subBtn.classList.remove('mp-amber');
+            closeMenus(null);
+          });
+          sList.appendChild(offBtn);
+          sTracks.forEach(function (tr, i) {
+            var lbl = (tr.title || tr.language || ('Subtitle ' + (i + 1))).trim();
+            var b = document.createElement('button');
+            b.textContent = lbl;
+            b.addEventListener('click', function (e) {
+              e.stopPropagation();
+              // Remove old track elements
+              vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
+              var trEl = document.createElement('track');
+              trEl.kind = 'subtitles';
+              trEl.label = lbl;
+              trEl.srclang = (tr.language || 'en').slice(0, 2).toLowerCase();
+              trEl.default = true;
+              trEl.src = '/api/sub/' + sc + '/' + i + '.vtt' + signedQuery;
+              vid.appendChild(trEl);
+              setTimeout(function () {
+                Array.from(vid.textTracks || []).forEach(function (t, ti) { t.mode = (ti === 0 ? 'showing' : 'disabled'); });
+              }, 80);
+              sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
+              subBtn.classList.add('mp-amber');
+              closeMenus(null);
+            });
+            sList.appendChild(b);
+          });
+        }
+      });
+    };
+  }
+
+  function applyEngine(engine) {
+    currentEngine = (engine === 'main') ? 'main' : 'branding';
+    try { localStorage.setItem(ENGINE_KEY, currentEngine); } catch (_) {}
+    var stage = document.getElementById('playerWrapper');
+    if (!stage) return;
+    buildMainPlayerDOM(stage);
+    stage.classList.toggle('engine-main', currentEngine === 'main');
+    document.querySelectorAll('.p4u-engine-switch button[data-engine]').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-engine') === currentEngine);
+    });
+    if (currentEngine === 'main') {
+      if (typeof window.__startMainCustomPlayer === 'function') window.__startMainCustomPlayer();
+    } else {
+      var mv = document.getElementById('mainCustomVideo');
+      if (mv) { try { mv.pause(); } catch (_) {} }
+    }
+  }
+
+  function injectSwitchPill() {
+    var host = document.querySelector('.p4u-ep-nav-row') || document.querySelector('.p4u-top-actions');
+    if (!host || document.getElementById('p4uEngineSwitch')) return;
+    var sw = document.createElement('div');
+    sw.id = 'p4uEngineSwitch';
+    sw.className = 'p4u-engine-switch';
+    sw.innerHTML = '<button type="button" data-engine="branding">Branding Player</button><button type="button" data-engine="main">Main Player</button>';
+    host.insertBefore(sw, host.firstChild);
+    sw.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); applyEngine(b.getAttribute('data-engine')); });
+    });
+  }
+
+  function boot() {
+    injectSwitchPill();
+    applyEngine(currentEngine);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+  window.__setPlayerEngine = applyEngine;
+})();
+</script>
+
 {% endblock %}
