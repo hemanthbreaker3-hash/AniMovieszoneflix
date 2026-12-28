@@ -1636,8 +1636,9 @@ async def api_main_stream(
     request: Request,
     a: int = -1,
     start: float = 0.0,
+    hevc: int = 1,
 ):
-    """Universal Main Player stream: direct Range passthrough when native, or zero-reencode FFmpeg fMP4 remux for audio switching & fast seek on Smart TVs/mobile."""
+    """Smart first-try universal stream: inspects cached tracks & container up front and serves native Range or instant FFmpeg fMP4 with ZERO fallback reload."""
     import shutil
     from fastapi.responses import RedirectResponse
     from app.streamer.security import verify_stream_token, is_signing_required
@@ -1646,8 +1647,31 @@ async def api_main_stream(
         if not verify_stream_token(short_code, request.query_params.get("exp"), request.query_params.get("sig")):
             raise HTTPException(status_code=403, detail="Invalid or expired stream token")
 
-    # If no specific audio track or keyframe offset is requested, redirect to fast HTTP 206 Range /stream endpoint
-    if a < 0 and start <= 0.5:
+    fdoc = None
+    try:
+        fdoc = await files_col.find_one({"short_code": short_code}, {"filename": 1, "tracks_info": 1})
+    except Exception:
+        fdoc = None
+
+    fname = str((fdoc or {}).get("filename") or "").lower()
+    tinfo = (fdoc or {}).get("tracks_info") or {}
+    vtracks = tinfo.get("video_tracks") or []
+    atracks = tinfo.get("audio_tracks") or []
+    vcodec = str(((vtracks[0] if vtracks else {}) or {}).get("codec_name") or ((vtracks[0] if vtracks else {}) or {}).get("codec") or "").lower()
+    target_a_idx = a if a >= 0 else 0
+    acodec = ""
+    if atracks and 0 <= target_a_idx < len(atracks):
+        acodec = str((atracks[target_a_idx] or {}).get("codec_name") or (atracks[target_a_idx] or {}).get("codec") or "").lower()
+
+    is_native_container = fname.endswith((".mp4", ".m4v", ".webm"))
+    needs_audio_convert = bool(re.match(r"^(ac3|eac3|dts|dca|truehd|mlp|pcm|flac|wma)", acodec))
+    needs_video_transcode = bool(
+        re.match(r"^(mpeg2video|mpeg4|msmpeg4|wmv|flv1|vp6|theora|divx|xvid)", vcodec)
+        or (hevc == 0 and re.match(r"^(hevc|h265|hev1|hvc1)", vcodec))
+    )
+
+    # Direct fast HTTP 206 Range only when container + video + audio are 100% natively playable and no track/seek override
+    if is_native_container and not needs_audio_convert and not needs_video_transcode and a < 0 and start <= 0.5:
         qs = f"?exp={request.query_params.get('exp')}&sig={request.query_params.get('sig')}" if request.query_params.get("sig") else ""
         return RedirectResponse(url=f"/stream/{short_code}{qs}", status_code=307)
 
@@ -1656,7 +1680,7 @@ async def api_main_stream(
 
     port = int(os.getenv("PORT", "8000"))
     src_url = f"http://127.0.0.1:{port}/stream/{short_code}"
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error"]
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt"]
     if start > 0.5:
         cmd += ["-ss", f"{max(0.0, float(start)):.2f}"]
     cmd += ["-i", src_url, "-map", "0:v:0"]
@@ -1664,10 +1688,19 @@ async def api_main_stream(
         cmd += ["-map", f"0:a:{a}"]
     else:
         cmd += ["-map", "0:a:0?"]
+
+    if needs_video_transcode:
+        cmd += [
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "main",
+            "-vf", "scale='min(1280,iw)':-2",
+        ]
+    else:
+        cmd += ["-c:v", "copy"]
+
     cmd += [
-        "-c:v", "copy",
-        "-c:a", "aac", "-b:a", "192k", "-ac", "2",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart",
         "-f", "mp4",
         "pipe:1",
     ]

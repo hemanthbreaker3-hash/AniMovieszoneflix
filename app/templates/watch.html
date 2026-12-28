@@ -10419,6 +10419,198 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     #mainCustomPlayerWrap .mp-menu { right: 8px; bottom: 46px; max-height: calc(100% - 54px); }
     #mainCustomPlayerWrap .mp-menu button { padding: 6px 8px; font-size: 11.5px; }
   }
+
+  /* Live Gesture HUD (Brightness / Volume 0-300% / Seek / Buffering Spinner) */
+  #mainCustomPlayerWrap .mp-hud-pill {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 52;
+    min-width: 138px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: rgba(10, 12, 18, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #fff;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+  }
+  #mainCustomPlayerWrap .mp-hud-pill.show { display: flex; }
+  #mainCustomPlayerWrap .mp-hud-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  #mainCustomPlayerWrap .mp-hud-bar-bg {
+    width: 112px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    overflow: hidden;
+  }
+  #mainCustomPlayerWrap .mp-hud-bar-fill {
+    height: 100%;
+    width: 50%;
+    background: linear-gradient(90deg, #ff9000, #ffc266);
+    border-radius: 999px;
+    transition: width 0.05s linear;
+  }
+  #mainCustomPlayerWrap .mp-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 43;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.18);
+    border-top-color: #ff9000;
+    animation: mpSpin 0.75s linear infinite;
+    display: none;
+    pointer-events: none;
+  }
+  #mainCustomPlayerWrap.mp-buffering .mp-spinner { display: block; }
+  #mainCustomPlayerWrap.mp-buffering .mp-center-btn { opacity: 0 !important; pointer-events: none !important; }
+  @keyframes mpSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+  /* Sync top title bar fade with Main Player tap-to-hide */
+  #playerWrapper.engine-main:has(#mainCustomPlayerWrap.mp-hidden) .p4u-top,
+  #playerWrapper.engine-main:has(#mainCustomPlayerWrap.mp-locked) .p4u-top {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  #playerWrapper.engine-main:has(#mainCustomPlayerWrap:not(.mp-hidden):not(.mp-locked)) .p4u-top {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+
+  /* PLAYit-style 2x Hold Pill, Edge Vertical Meters & Double-Tap Ripples */
+  #mainCustomPlayerWrap .mp-speed-hold-pill {
+    position: absolute;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 54;
+    padding: 5px 13px;
+    border-radius: 999px;
+    background: rgba(10, 12, 18, 0.86);
+    border: 1px solid rgba(255, 144, 0, 0.55);
+    color: #ffb84d;
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    pointer-events: none;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6);
+  }
+  #mainCustomPlayerWrap .mp-speed-hold-pill.show { display: inline-flex; }
+  #mainCustomPlayerWrap .mp-edge-meter {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 53;
+    width: 34px;
+    padding: 10px 6px;
+    border-radius: 999px;
+    background: rgba(10, 12, 18, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    pointer-events: none;
+  }
+  #mainCustomPlayerWrap .mp-edge-meter.left { left: 14px; }
+  #mainCustomPlayerWrap .mp-edge-meter.right { right: 14px; }
+  #mainCustomPlayerWrap .mp-edge-meter.show { display: flex; }
+  #mainCustomPlayerWrap .mp-edge-track {
+    width: 4px;
+    height: 92px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    position: relative;
+    overflow: hidden;
+  }
+  #mainCustomPlayerWrap .mp-edge-fill {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 50%;
+    border-radius: 999px;
+    background: linear-gradient(to top, #ff7a00, #ffc266);
+  }
+  #mainCustomPlayerWrap .mp-edge-val {
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  #mainCustomPlayerWrap .mp-dt-ripple {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 51;
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    background: rgba(255, 144, 0, 0.22);
+    border: 1px solid rgba(255, 144, 0, 0.45);
+    color: #fff;
+    font-family: "Figtree", ui-sans-serif, system-ui, sans-serif;
+    font-size: 13px;
+    font-weight: 800;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  #mainCustomPlayerWrap .mp-dt-ripple.left { left: 12%; }
+  #mainCustomPlayerWrap .mp-dt-ripple.right { right: 12%; }
+  #mainCustomPlayerWrap .mp-dt-ripple.show { display: flex; }
+  #mainCustomPlayerWrap .mp-resume-bar {
+    position: absolute;
+    left: 12px;
+    bottom: 58px;
+    z-index: 49;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: rgba(10, 12, 18, 0.9);
+    border: 1px solid rgba(255, 144, 0, 0.45);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  #mainCustomPlayerWrap .mp-resume-bar.show { display: inline-flex; }
+  #mainCustomPlayerWrap .mp-resume-bar button {
+    border: 0;
+    background: rgba(255, 144, 0, 0.22);
+    color: #ffb84d;
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
 </style>
 
 <script id="dualPlayerModeScript">
@@ -10592,14 +10784,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       vid.play().catch(function () {});
     }
 
-    // Tap to hide/show controls
-    vid.addEventListener('click', function () {
-      if (audioMenu.classList.contains('open') || subMenu.classList.contains('open') || qualMenu.classList.contains('open')) {
-        closeMenus(null);
-        return;
-      }
-      wrap.classList.toggle('mp-hidden');
-    });
+    // Unified tap, double-tap & swipe gestures attached below
     playBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
     centerBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); });
     muteBtn.addEventListener('click', function (e) { e.stopPropagation(); vid.muted = !vid.muted; syncMuteUI(); });
@@ -10708,49 +10893,460 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       qualMenu.classList.toggle('open');
     });
 
+
+    // === Universal Brightness (left drag), Volume 0-300% (right drag), Horizontal Seek, Double-Tap ±10s & All-Format Fallback ===
+    var hudEl = document.createElement('div');
+    hudEl.className = 'mp-hud-pill';
+    hudEl.id = 'mpHudPill';
+    hudEl.innerHTML = '<div class="mp-hud-top"><span id="mpHudIcon"></span><span id="mpHudText">100%</span></div><div class="mp-hud-bar-bg" id="mpHudBarWrap"><div class="mp-hud-bar-fill" id="mpHudBarFill"></div></div>';
+    wrap.appendChild(hudEl);
+    var spinEl = document.createElement('div');
+    spinEl.className = 'mp-spinner';
+    wrap.appendChild(spinEl);
+
+    var hudIcon = hudEl.querySelector('#mpHudIcon');
+    var hudText = hudEl.querySelector('#mpHudText');
+    var hudBarWrap = hudEl.querySelector('#mpHudBarWrap');
+    var hudBarFill = hudEl.querySelector('#mpHudBarFill');
+    var hudTimer = null;
+
+    function showHud(iconTxt, labelTxt, barPct) {
+      hudIcon.textContent = iconTxt;
+      hudText.textContent = labelTxt;
+      if (typeof barPct === 'number') {
+        hudBarWrap.style.display = 'block';
+        hudBarFill.style.width = Math.max(0, Math.min(100, barPct)) + '%';
+      } else {
+        hudBarWrap.style.display = 'none';
+      }
+      hudEl.classList.add('show');
+      clearTimeout(hudTimer);
+      hudTimer = setTimeout(function () { hudEl.classList.remove('show'); }, 950);
+    }
+
+    // Brightness state (30% - 160%)
+    var curBrightness = Number(localStorage.getItem('mp_brightness') || 100);
+    if (!isFinite(curBrightness) || curBrightness < 30 || curBrightness > 160) curBrightness = 100;
+    function applyBrightness(val) {
+      curBrightness = Math.max(30, Math.min(160, Math.round(val)));
+      vid.style.filter = 'brightness(' + (curBrightness / 100).toFixed(2) + ')';
+      try { localStorage.setItem('mp_brightness', String(curBrightness)); } catch (_) {}
+      showHud('☀', curBrightness + '%', ((curBrightness - 30) / 130) * 100);
+    }
+    if (curBrightness !== 100) vid.style.filter = 'brightness(' + (curBrightness / 100).toFixed(2) + ')';
+
+    // Volume state (0% - 300% with Web Audio API GainNode boost above 100%)
+    var curVolumePct = Number(localStorage.getItem('mp_volume_pct') || 100);
+    if (!isFinite(curVolumePct) || curVolumePct < 0 || curVolumePct > 300) curVolumePct = 100;
+    var audioCtx = null, gainNode = null, mediaSrc = null;
+    function ensureAudioBoost() {
+      if (gainNode) {
+        try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch (_) {}
+        return;
+      }
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        mediaSrc = audioCtx.createMediaElementSource(vid);
+        gainNode = audioCtx.createGain();
+        mediaSrc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+      } catch (_) {}
+    }
+    function applyVolumePct(pct) {
+      curVolumePct = Math.max(0, Math.min(300, Math.round(pct)));
+      try { localStorage.setItem('mp_volume_pct', String(curVolumePct)); } catch (_) {}
+      vid.muted = (curVolumePct === 0);
+      if (curVolumePct <= 100) {
+        vid.volume = curVolumePct / 100;
+        if (gainNode) gainNode.gain.value = 1;
+      } else {
+        vid.volume = 1;
+        ensureAudioBoost();
+        if (gainNode) gainNode.gain.value = curVolumePct / 100;
+      }
+      syncMuteUI();
+      showHud(curVolumePct === 0 ? '🔇' : '🔊', curVolumePct + '%', (curVolumePct / 300) * 100);
+    }
+
+    // Buffering indicator
+    vid.addEventListener('waiting', function () { wrap.classList.add('mp-buffering'); });
+    vid.addEventListener('seeking', function () { wrap.classList.add('mp-buffering'); });
+    vid.addEventListener('playing', function () { wrap.classList.remove('mp-buffering'); });
+    vid.addEventListener('canplay', function () { wrap.classList.remove('mp-buffering'); });
+    vid.addEventListener('seeked', function () { wrap.classList.remove('mp-buffering'); });
+
+    // Smart first-try universal stream active (zero error-fallback reload)
+
+    // Touch & Pointer Swipe Gestures (Left = Brightness, Right = Volume 0-300%, Horizontal = Seek, Double-Tap = ±10s)
+    var gActive = false, gMode = null, gStartX = 0, gStartY = 0, gStartVal = 0, gMoved = false, gSeekTarget = 0;
+    var lastTapTime = 0, lastTapX = 0, singleTapTimer = null;
+
+    function onGestureStart(cx, cy, target) {
+      if (wrap.classList.contains('mp-locked')) return;
+      if (target && target.closest && target.closest('.mp-main-bar, .mp-menu, .mp-lock-btn, .mp-center-btn, .p4u-top')) return;
+      gActive = true;
+      gMode = null;
+      gMoved = false;
+      gStartX = cx;
+      gStartY = cy;
+    }
+    function onGestureMove(cx, cy, ev) {
+      if (!gActive) return;
+      var dx = cx - gStartX;
+      var dy = cy - gStartY;
+      if (!gMode) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        gMoved = true;
+        var rect = wrap.getBoundingClientRect();
+        if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+          gMode = 'seek';
+          gStartVal = seekBaseOffset + (vid.currentTime || 0);
+        } else if (gStartX - rect.left < rect.width * 0.5) {
+          gMode = 'brightness';
+          gStartVal = curBrightness;
+        } else {
+          gMode = 'volume';
+          gStartVal = curVolumePct;
+        }
+      }
+      if (ev && ev.cancelable) ev.preventDefault();
+      var rect2 = wrap.getBoundingClientRect();
+      if (gMode === 'brightness') {
+        var deltaB = (-dy / Math.max(140, rect2.height * 0.72)) * 130;
+        applyBrightness(gStartVal + deltaB);
+      } else if (gMode === 'volume') {
+        var deltaV = (-dy / Math.max(140, rect2.height * 0.72)) * 220;
+        applyVolumePct(gStartVal + deltaV);
+      } else if (gMode === 'seek') {
+        var deltaS = (dx / Math.max(200, rect2.width)) * 120;
+        var dur = knownDuration || vid.duration || 0;
+        gSeekTarget = Math.max(0, dur > 0 ? Math.min(dur, gStartVal + deltaS) : gStartVal + deltaS);
+        var sign = deltaS >= 0 ? '+' : '';
+        showHud('⏩', fmt(gSeekTarget) + ' (' + sign + Math.round(deltaS) + 's)', dur > 0 ? (gSeekTarget / dur) * 100 : null);
+      }
+    }
+    function onGestureEnd(cx) {
+      if (!gActive) return;
+      gActive = false;
+      if (gMoved) {
+        if (gMode === 'seek') doSeek(gSeekTarget);
+        gMode = null;
+        return;
+      }
+      // Tap or Double-Tap
+      var now = Date.now();
+      var rect = wrap.getBoundingClientRect();
+      if (now - lastTapTime < 280 && Math.abs(cx - lastTapX) < 80) {
+        clearTimeout(singleTapTimer);
+        lastTapTime = 0;
+        var isRight = (cx - rect.left) >= rect.width * 0.5;
+        doSeek((seekBaseOffset + (vid.currentTime || 0)) + (isRight ? 10 : -10));
+        showHud(isRight ? '⏩' : '⏪', isRight ? '+10s' : '-10s', null);
+      } else {
+        lastTapTime = now;
+        lastTapX = cx;
+        clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(function () {
+          if (audioMenu.classList.contains('open') || subMenu.classList.contains('open') || qualMenu.classList.contains('open')) {
+            closeMenus(null);
+          } else {
+            wrap.classList.toggle('mp-hidden');
+          }
+        }, 230);
+      }
+    }
+
+    wrap.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      onGestureStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+    }, { passive: true });
+    wrap.addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1) return;
+      onGestureMove(e.touches[0].clientX, e.touches[0].clientY, e);
+    }, { passive: false });
+    wrap.addEventListener('touchend', function (e) {
+      var cx = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : gStartX;
+      onGestureEnd(cx);
+    }, { passive: true });
+
+    // Mouse drag + Wheel volume on Desktop
+    var mouseDown = false;
+    wrap.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      mouseDown = true;
+      onGestureStart(e.clientX, e.clientY, e.target);
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!mouseDown) return;
+      onGestureMove(e.clientX, e.clientY, e);
+    });
+    window.addEventListener('mouseup', function (e) {
+      if (!mouseDown) return;
+      mouseDown = false;
+      onGestureEnd(e.clientX);
+    });
+    wrap.addEventListener('wheel', function (e) {
+      if (wrap.classList.contains('mp-locked')) return;
+      if (e.target && e.target.closest && e.target.closest('.mp-menu')) return;
+      e.preventDefault();
+      var rect = wrap.getBoundingClientRect();
+      if (e.clientX - rect.left < rect.width * 0.5) {
+        applyBrightness(curBrightness + (e.deltaY < 0 ? 5 : -5));
+      } else {
+        applyVolumePct(curVolumePct + (e.deltaY < 0 ? 10 : -10));
+      }
+    }, { passive: false });
+
+    // Keyboard Up/Down volume + B/N brightness
+    wrap.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowUp') { e.preventDefault(); applyVolumePct(curVolumePct + 10); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); applyVolumePct(curVolumePct - 10); }
+    });
+
+
+    // === PLAYit Pro Upgrades: Edge Vertical Meters, 2x Hold-to-Speed, Stacking Double-Tap, Auto-Resume & Recent-Language-First ===
+    var RECENT_AUDIO_KEY = 'mp_recent_audio_lang';
+    var RECENT_SUB_KEY = 'mp_recent_sub_lang';
+    var speedHoldPill = document.createElement('div');
+    speedHoldPill.className = 'mp-speed-hold-pill';
+    speedHoldPill.textContent = '⚡ 2x Speed';
+    wrap.appendChild(speedHoldPill);
+
+    var leftMeter = document.createElement('div');
+    leftMeter.className = 'mp-edge-meter left';
+    leftMeter.innerHTML = '<span style="font-size:13px">☀</span><div class="mp-edge-track"><div class="mp-edge-fill" id="mpLeftFill"></div></div><span class="mp-edge-val" id="mpLeftVal">100%</span>';
+    wrap.appendChild(leftMeter);
+
+    var rightMeter = document.createElement('div');
+    rightMeter.className = 'mp-edge-meter right';
+    rightMeter.innerHTML = '<span style="font-size:13px">🔊</span><div class="mp-edge-track"><div class="mp-edge-fill" id="mpRightFill"></div></div><span class="mp-edge-val" id="mpRightVal">100%</span>';
+    wrap.appendChild(rightMeter);
+
+    var dtLeft = document.createElement('div');
+    dtLeft.className = 'mp-dt-ripple left';
+    wrap.appendChild(dtLeft);
+    var dtRight = document.createElement('div');
+    dtRight.className = 'mp-dt-ripple right';
+    wrap.appendChild(dtRight);
+
+    var resumeBar = document.createElement('div');
+    resumeBar.className = 'mp-resume-bar';
+    resumeBar.innerHTML = '<span id="mpResumeTxt">Resumed</span><button type="button" id="mpRestartBtn">Start Over</button>';
+    wrap.appendChild(resumeBar);
+    var resumeHideTimer = null;
+    resumeBar.querySelector('#mpRestartBtn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      resumeBar.classList.remove('show');
+      doSeek(0);
+    });
+
+    var leftMeterTimer = null, rightMeterTimer = null;
+    function flashEdgeMeter(side, pct, label) {
+      var el = side === 'left' ? leftMeter : rightMeter;
+      var fill = el.querySelector(side === 'left' ? '#mpLeftFill' : '#mpRightFill');
+      var val = el.querySelector(side === 'left' ? '#mpLeftVal' : '#mpRightVal');
+      fill.style.height = Math.max(0, Math.min(100, pct)) + '%';
+      val.textContent = label;
+      el.classList.add('show');
+      if (side === 'left') {
+        clearTimeout(leftMeterTimer);
+        leftMeterTimer = setTimeout(function () { el.classList.remove('show'); }, 950);
+      } else {
+        clearTimeout(rightMeterTimer);
+        rightMeterTimer = setTimeout(function () { el.classList.remove('show'); }, 950);
+      }
+    }
+
+    // Upgrade applyBrightness & applyVolumePct to drive sleek PLAYit edge meters
+    var _origApplyB = applyBrightness;
+    applyBrightness = function (val) {
+      _origApplyB(val);
+      flashEdgeMeter('left', ((curBrightness - 30) / 130) * 100, curBrightness + '%');
+    };
+    var _origApplyV = applyVolumePct;
+    applyVolumePct = function (pct) {
+      _origApplyV(pct);
+      flashEdgeMeter('right', (curVolumePct / 300) * 100, curVolumePct + '%');
+    };
+
+    // PLAYit 2x Speed Long-Press Hold (360ms hold anywhere on video)
+    var holdTimer = null, holdActive = false, prevRate = 1;
+    function startHoldCheck(target) {
+      if (wrap.classList.contains('mp-locked')) return;
+      if (target && target.closest && target.closest('.mp-main-bar, .mp-menu, .mp-lock-btn, .mp-center-btn, .p4u-top, .mp-resume-bar')) return;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(function () {
+        if (gMoved || !gActive) return;
+        holdActive = true;
+        prevRate = vid.playbackRate || 1;
+        vid.playbackRate = 2;
+        speedHoldPill.classList.add('show');
+      }, 360);
+    }
+    function stopHoldCheck() {
+      clearTimeout(holdTimer);
+      if (holdActive) {
+        holdActive = false;
+        vid.playbackRate = prevRate || 1;
+        speedHoldPill.classList.remove('show');
+      }
+    }
+    wrap.addEventListener('touchstart', function (e) { if (e.touches.length === 1) startHoldCheck(e.target); }, { passive: true });
+    wrap.addEventListener('touchmove', function () { if (gMoved) clearTimeout(holdTimer); }, { passive: true });
+    wrap.addEventListener('touchend', stopHoldCheck, { passive: true });
+    wrap.addEventListener('touchcancel', stopHoldCheck, { passive: true });
+    wrap.addEventListener('mousedown', function (e) { if (e.button === 0) startHoldCheck(e.target); });
+    window.addEventListener('mouseup', stopHoldCheck);
+
+    // Detect browser HEVC capability once so /api/main-stream serves the right stream immediately (NO fallback needed)
+    var canHevc = 0;
+    try {
+      if (vid.canPlayType && (vid.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') || vid.canPlayType('video/mp4; codecs="hev1.1.6.L93.B0"'))) {
+        canHevc = 1;
+      }
+    } catch (_) {}
+
+    // Auto-save & resume playback position per video
+    var lastPosSave = 0;
+    vid.addEventListener('timeupdate', function () {
+      var now = Date.now();
+      if (now - lastPosSave < 3500) return;
+      lastPosSave = now;
+      var sc = getShortCode();
+      var cur = seekBaseOffset + (vid.currentTime || 0);
+      if (sc && cur > 5) {
+        try { localStorage.setItem('mp_pos_' + sc, String(Math.floor(cur))); } catch (_) {}
+      }
+    });
+
     window.__startMainCustomPlayer = function () {
       var sc = getShortCode();
       if (!sc) return;
-      var mpEl = document.getElementById('moviPlayer');
-      if (mpEl) { try { if (typeof mpEl.pause === 'function') mpEl.pause(); } catch (_) {} }
       qualLbl.textContent = getCurQualityLabel();
 
-      fetch('/api/stream-token/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (tok) {
-        if (tok && tok.sig && tok.exp) signedQuery = '?exp=' + tok.exp + '&sig=' + tok.sig;
-        var baseUrl = (tok && tok.stream_url) ? tok.stream_url : ('/stream/' + sc + signedQuery);
-        if (!vid.src || vid.src.indexOf(sc) === -1) {
-          activeAudioIdx = -1;
-          seekBaseOffset = 0;
-          vid.src = baseUrl;
-          vid.load();
-          vid.play().catch(function () {});
-        }
-      });
+      // Add PLAYit Fit / Fill / Zoom option cleanly at bottom of Quality menu
+      var qBtnOrig = qualBtn;
+      if (!qBtnOrig.dataset.aspectHooked) {
+        qBtnOrig.dataset.aspectHooked = '1';
+        var aspectModes = ['contain', 'cover', 'fill'];
+        var aspectNames = ['Fit', 'Zoom', 'Stretch'];
+        var aspectIdx = 0;
+        qBtnOrig.addEventListener('click', function () {
+          setTimeout(function () {
+            var qList = document.getElementById('mpQualityList');
+            if (!qList || qList.querySelector('#mpAspectItem')) return;
+            var sep = document.createElement('div');
+            sep.className = 'mp-menu-title';
+            sep.textContent = 'Screen';
+            var ab = document.createElement('button');
+            ab.id = 'mpAspectItem';
+            ab.textContent = 'Aspect: ' + aspectNames[aspectIdx];
+            ab.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              aspectIdx = (aspectIdx + 1) % aspectModes.length;
+              vid.style.objectFit = aspectModes[aspectIdx];
+              ab.textContent = 'Aspect: ' + aspectNames[aspectIdx];
+              showHud('⛶', 'Screen: ' + aspectNames[aspectIdx], null);
+              closeMenus(null);
+            });
+            qList.appendChild(sep);
+            qList.appendChild(ab);
+          }, 0);
+        });
+      }
 
-      fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
-        if (!info) return;
-        if (info.format && info.format.duration) knownDuration = Number(info.format.duration) || knownDuration;
-        // AUDIO: strictly language name ONLY (no codec, channels, bitrate, release tags)
+      var savedPos = 0;
+      try { savedPos = Number(localStorage.getItem('mp_pos_' + sc) || 0) || 0; } catch (_) {}
+
+      Promise.all([
+        fetch('/api/stream-token/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+        fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      ]).then(function (res) {
+        var tok = res[0], info = res[1];
+        if (tok && tok.sig && tok.exp) signedQuery = '?exp=' + tok.exp + '&sig=' + tok.sig;
+        if (info && info.format && info.format.duration) knownDuration = Number(info.format.duration) || knownDuration;
+
+        var recentAudio = '';
+        var recentSub = '';
+        try {
+          recentAudio = String(localStorage.getItem(RECENT_AUDIO_KEY) || '').trim().toLowerCase();
+          recentSub = String(localStorage.getItem(RECENT_SUB_KEY) || '').trim().toLowerCase();
+        } catch (_) {}
+
+        // Build language-only Audio tracks sorted with RECENTLY WATCHED language strictly FIRST
+        var aTracks = (info && info.audio_tracks) ? info.audio_tracks : [];
+        var mappedAudio = aTracks.map(function (tr, origIdx) {
+          var lang = cleanLanguageOnly(tr, 'Audio ' + (origIdx + 1));
+          return { origIdx: origIdx, name: lang.name, code: lang.code };
+        });
+        if (recentAudio && mappedAudio.length > 1) {
+          mappedAudio.sort(function (x, y) {
+            var xm = (x.name.toLowerCase() === recentAudio || x.code.toLowerCase() === recentAudio) ? 0 : 1;
+            var ym = (y.name.toLowerCase() === recentAudio || y.code.toLowerCase() === recentAudio) ? 0 : 1;
+            return xm - ym;
+          });
+        }
+
+        // Auto-pick the recently watched audio track if present (otherwise track 0)
+        var initialAudio = mappedAudio.length ? mappedAudio[0] : null;
+        if (initialAudio) {
+          audioCode.textContent = initialAudio.code;
+          if (recentAudio && initialAudio.origIdx > 0 && (initialAudio.name.toLowerCase() === recentAudio || initialAudio.code.toLowerCase() === recentAudio)) {
+            activeAudioIdx = initialAudio.origIdx;
+          }
+        }
+
+        // Start playback on first try via smart /api/main-stream (zero fallback reload!)
+        var startAt = (savedPos > 10 && (!knownDuration || savedPos < knownDuration - 20)) ? savedPos : 0;
+        var baseQs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + canHevc;
+        if (activeAudioIdx >= 0) baseQs += '&a=' + activeAudioIdx;
+        if (startAt > 0 && activeAudioIdx >= 0) {
+          seekBaseOffset = startAt;
+          baseQs += '&start=' + startAt.toFixed(1);
+        }
+        vid.src = '/api/main-stream/' + sc + baseQs;
+        vid.load();
+        if (startAt > 0 && activeAudioIdx < 0) {
+          vid.addEventListener('loadedmetadata', function _onceResume() {
+            vid.removeEventListener('loadedmetadata', _onceResume);
+            try { if (isFinite(vid.duration) && startAt < vid.duration - 15) vid.currentTime = startAt; } catch (_) {}
+          });
+        }
+        if (startAt > 0) {
+          resumeBar.querySelector('#mpResumeTxt').textContent = 'Resumed ' + fmt(startAt);
+          resumeBar.classList.add('show');
+          clearTimeout(resumeHideTimer);
+          resumeHideTimer = setTimeout(function () { resumeBar.classList.remove('show'); }, 5000);
+        }
+        vid.play().catch(function () {});
+
+        // Render Audio menu (strictly language names ONLY, recent language strictly FIRST)
         var aList = document.getElementById('mpAudioList');
-        var aTracks = info.audio_tracks || [];
         if (aList) {
           aList.innerHTML = '';
-          if (!aTracks.length) {
+          if (!mappedAudio.length) {
             aList.innerHTML = '<button class="active">Default</button>';
           } else {
-            aTracks.forEach(function (tr, i) {
-              var lang = cleanLanguageOnly(tr, 'Audio ' + (i + 1));
+            mappedAudio.forEach(function (item, pos) {
               var b = document.createElement('button');
-              b.textContent = lang.name;
-              if (i === 0) { b.classList.add('active'); audioCode.textContent = lang.code; }
+              b.textContent = item.name;
+              var isSel = (activeAudioIdx >= 0) ? (item.origIdx === activeAudioIdx) : (pos === 0);
+              if (isSel) {
+                b.classList.add('active');
+                audioCode.textContent = item.code;
+                try { if (!recentAudio) localStorage.setItem(RECENT_AUDIO_KEY, item.name); } catch (_) {}
+              }
               b.addEventListener('click', function (e) {
                 e.stopPropagation();
-                activeAudioIdx = i;
+                activeAudioIdx = item.origIdx;
+                try { localStorage.setItem(RECENT_AUDIO_KEY, item.name); } catch (_) {}
                 var resumeAt = seekBaseOffset + (vid.currentTime || 0);
                 seekBaseOffset = resumeAt;
-                audioCode.textContent = lang.code;
+                audioCode.textContent = item.code;
                 aList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
-                var qs = (signedQuery ? signedQuery + '&' : '?') + 'a=' + i + '&start=' + resumeAt.toFixed(1);
+                var qs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + canHevc + '&a=' + item.origIdx + '&start=' + resumeAt.toFixed(1);
                 vid.src = '/api/main-stream/' + sc + qs;
                 vid.play().catch(function () {});
                 closeMenus(null);
@@ -10759,9 +11355,21 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
             });
           }
         }
-        // SUBTITLES: strictly language name ONLY (plus Off)
+
+        // Render Subtitle menu (strictly language names ONLY, recent language strictly FIRST after Off)
         var sList = document.getElementById('mpSubList');
-        var sTracks = info.subtitle_tracks || [];
+        var sTracks = (info && info.subtitle_tracks) ? info.subtitle_tracks : [];
+        var mappedSubs = sTracks.map(function (tr, origIdx) {
+          var lang = cleanLanguageOnly(tr, 'Subtitle ' + (origIdx + 1));
+          return { origIdx: origIdx, name: lang.name, code: lang.code };
+        });
+        if (recentSub && recentSub !== 'off' && mappedSubs.length > 1) {
+          mappedSubs.sort(function (x, y) {
+            var xm = (x.name.toLowerCase() === recentSub || x.code.toLowerCase() === recentSub) ? 0 : 1;
+            var ym = (y.name.toLowerCase() === recentSub || y.code.toLowerCase() === recentSub) ? 0 : 1;
+            return xm - ym;
+          });
+        }
         if (sList) {
           sList.innerHTML = '';
           var offBtn = document.createElement('button');
@@ -10769,34 +11377,43 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
           offBtn.classList.add('active');
           offBtn.addEventListener('click', function (e) {
             e.stopPropagation();
+            try { localStorage.setItem(RECENT_SUB_KEY, 'off'); } catch (_) {}
             Array.from(vid.textTracks || []).forEach(function (t) { t.mode = 'disabled'; });
             sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === offBtn); });
             subBtn.classList.remove('is-active');
             closeMenus(null);
           });
           sList.appendChild(offBtn);
-          sTracks.forEach(function (tr, i) {
-            var lang = cleanLanguageOnly(tr, 'Subtitle ' + (i + 1));
+
+          function enableSubItem(item, btnEl) {
+            vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
+            var trEl = document.createElement('track');
+            trEl.kind = 'subtitles';
+            trEl.label = item.name;
+            trEl.srclang = item.code.slice(0, 2).toLowerCase();
+            trEl.default = true;
+            trEl.src = '/api/sub/' + sc + '/' + item.origIdx + '.vtt' + signedQuery;
+            vid.appendChild(trEl);
+            setTimeout(function () {
+              Array.from(vid.textTracks || []).forEach(function (t, ti) { t.mode = (ti === 0 ? 'showing' : 'disabled'); });
+            }, 100);
+            sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === btnEl); });
+            subBtn.classList.add('is-active');
+          }
+
+          mappedSubs.forEach(function (item) {
             var b = document.createElement('button');
-            b.textContent = lang.name;
+            b.textContent = item.name;
             b.addEventListener('click', function (e) {
               e.stopPropagation();
-              vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
-              var trEl = document.createElement('track');
-              trEl.kind = 'subtitles';
-              trEl.label = lang.name;
-              trEl.srclang = lang.code.slice(0, 2).toLowerCase();
-              trEl.default = true;
-              trEl.src = '/api/sub/' + sc + '/' + i + '.vtt' + signedQuery;
-              vid.appendChild(trEl);
-              setTimeout(function () {
-                Array.from(vid.textTracks || []).forEach(function (t, ti) { t.mode = (ti === 0 ? 'showing' : 'disabled'); });
-              }, 100);
-              sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
-              subBtn.classList.add('is-active');
+              try { localStorage.setItem(RECENT_SUB_KEY, item.name); } catch (_) {}
+              enableSubItem(item, b);
               closeMenus(null);
             });
             sList.appendChild(b);
+            if (recentSub && recentSub !== 'off' && (item.name.toLowerCase() === recentSub || item.code.toLowerCase() === recentSub)) {
+              enableSubItem(item, b);
+            }
           });
         }
       });
