@@ -901,7 +901,7 @@ async def stream_file(request: Request, short_code: str, extra_name: str = ""):
             _proxy_client = _httpx.AsyncClient(
                 follow_redirects=True,
                 http2=False,
-                limits=_httpx.Limits(max_connections=120, max_keepalive_connections=30, keepalive_expiry=45.0),
+                limits=_httpx.Limits(max_connections=200, max_keepalive_connections=60, keepalive_expiry=60.0),
                 timeout=_httpx.Timeout(connect=20.0, read=120.0, write=30.0, pool=20.0),
             )
             globals()["_EXT_PROXY_HTTPX_CLIENT"] = _proxy_client
@@ -1101,7 +1101,9 @@ async def stream_file(request: Request, short_code: str, extra_name: str = ""):
                 resp_headers["accept-ranges"] = "bytes"
             resp_headers["Access-Control-Allow-Origin"] = "*"
             resp_headers["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges, Content-Type"
-            resp_headers["Cache-Control"] = "no-transform"
+            resp_headers["Cache-Control"] = "public, max-age=86400, s-maxage=86400, no-transform"
+            resp_headers["CDN-Cache-Control"] = "public, max-age=86400"
+            resp_headers["Cloudflare-CDN-Cache-Control"] = "public, max-age=86400"
             resp_headers["Content-Encoding"] = "identity"
             resp_headers["X-Accel-Buffering"] = "no"
             resp_headers["Vary"] = "Range"
@@ -1420,7 +1422,7 @@ async def remux_file(request: Request, short_code: str, audio: int = 0, aac: int
                 audio_track=audio,
                 force_aac=bool(aac),
                 start_time=max(0.0, float(ss or 0.0)),
-                local_stream_url=f"http://127.0.0.1:{int(os.environ.get('PORT', '8000') or 8000)}/stream/{short_code}",
+                local_stream_url=f"{_get_local_loopback_origin(request)}/stream/{short_code}",
                 file_id=file_data.get("file_id"),
                 storage_chat_id=file_data.get("storage_chat_id"),
                 storage_message_id=file_data.get("storage_message_id"),
@@ -1573,9 +1575,78 @@ async def api_stream_token(short_code: str, request: Request):
     )
 
 
+def _get_local_loopback_origin(request: Request) -> str:
+    """Resolve the live Uvicorn loopback origin (never hardcode port 8000 when running on another port)."""
+    try:
+        srv = request.scope.get("server") or ()
+        if len(srv) >= 2 and srv[1]:
+            return f"http://127.0.0.1:{int(srv[1])}"
+    except Exception:
+        pass
+    port = int(os.environ.get("PORT", "8000") or 8000)
+    return f"http://127.0.0.1:{port}"
+
+
+_VTT_CUE_RE = re.compile(
+    r"^(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})(.*)$"
+)
+
+
+def _fmt_vtt_ts(sec: float) -> str:
+    ms_total = max(0, int(round(sec * 1000.0)))
+    h = ms_total // 3600000
+    rem = ms_total % 3600000
+    m = rem // 60000
+    rem = rem % 60000
+    s = rem // 1000
+    ms = rem % 1000
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def _shift_vtt_timestamps(vtt_text: str, offset_sec: float) -> str:
+    """Shift WebVTT cue timestamps backward by offset_sec so subtitles stay lip-synced on seek/audio-switch."""
+    if offset_sec <= 0.05:
+        return vtt_text
+    lines = vtt_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    out = ["WEBVTT", ""]
+    i = 0
+    n = len(lines)
+    # Skip header
+    if i < n and lines[i].lstrip("\ufeff").startswith("WEBVTT"):
+        i += 1
+        while i < n and lines[i].strip() != "":
+            i += 1
+    while i < n:
+        line = lines[i]
+        m = _VTT_CUE_RE.match(line.strip())
+        if not m:
+            # Check if this is a cue identifier line right before a timestamp line
+            if i + 1 < n and _VTT_CUE_RE.match(lines[i + 1].strip()):
+                i += 1
+                continue
+            i += 1
+            continue
+        h1, m1, s1, ms1, h2, m2, s2, ms2, tail = m.groups()
+        t1 = int(h1 or 0) * 3600 + int(m1) * 60 + int(s1) + int(ms1) / 1000.0
+        t2 = int(h2 or 0) * 3600 + int(m2) * 60 + int(s2) + int(ms2) / 1000.0
+        cue_body = []
+        i += 1
+        while i < n and lines[i].strip() != "":
+            cue_body.append(lines[i])
+            i += 1
+        if t2 <= offset_sec:
+            continue
+        nt1 = max(0.0, t1 - offset_sec)
+        nt2 = max(nt1 + 0.05, t2 - offset_sec)
+        out.append(f"{_fmt_vtt_ts(nt1)} --> {_fmt_vtt_ts(nt2)}{tail}")
+        out.extend(cue_body)
+        out.append("")
+    return "\n".join(out)
+
+
 @app.get("/api/sub/{short_code}/{track_idx}.vtt")
-async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request):
-    """Extract embedded subtitle stream to WebVTT via FFmpeg and cache locally + CDN headers."""
+async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, offset: float = 0.0):
+    """Extract embedded subtitle stream to WebVTT via FFmpeg, cache locally + CDN headers, and support ?offset= sync."""
     import hashlib
     import shutil
     from app.streamer.security import cdn_headers, verify_stream_token, is_signing_required
@@ -1587,24 +1658,27 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request):
     if track_idx < 0 or track_idx > 64:
         raise HTTPException(status_code=400, detail="Invalid subtitle index")
 
+    offset_val = max(0.0, float(offset or 0.0))
     cache_dir = "/tmp/hitler_sub_cache"
     os.makedirs(cache_dir, exist_ok=True)
     safe_key = hashlib.sha256(f"{short_code}:{track_idx}".encode("utf-8")).hexdigest()[:24]
     cache_path = os.path.join(cache_dir, f"{safe_key}.vtt")
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > 10:
         with open(cache_path, "r", encoding="utf-8", errors="replace") as f:
-            return Response(content=f.read(), media_type="text/vtt; charset=utf-8", headers=cdn_headers(max_age=86400, s_maxage=86400))
+            base_vtt = f.read()
+        out_vtt = _shift_vtt_timestamps(base_vtt, offset_val) if offset_val > 0.05 else base_vtt
+        hdrs = cdn_headers(max_age=86400, s_maxage=86400) if offset_val <= 0.05 else {"Cache-Control": "no-store, no-transform", "Access-Control-Allow-Origin": "*"}
+        return Response(content=out_vtt, media_type="text/vtt; charset=utf-8", headers=hdrs)
 
     if not shutil.which("ffmpeg"):
         raise HTTPException(status_code=503, detail="ffmpeg not installed on server")
 
-    # Source from local stream loop for fast range-assisted demux
-    port = int(os.getenv("PORT", "8000"))
-    src_url = f"http://127.0.0.1:{port}/stream/{short_code}"
+    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
     cmd = [
         "ffmpeg", "-nostdin", "-loglevel", "error",
         "-i", src_url,
         "-map", f"0:s:{track_idx}",
+        "-c:s", "webvtt",
         "-f", "webvtt",
         "pipe:1",
     ]
@@ -1614,7 +1688,7 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=45.0)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=90.0)
         if proc.returncode != 0 or not stdout:
             raise HTTPException(status_code=404, detail="Subtitle track unavailable")
         vtt_text = stdout.decode("utf-8", errors="replace")
@@ -1625,20 +1699,24 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request):
                 f.write(vtt_text)
         except Exception:
             pass
-        return Response(content=vtt_text, media_type="text/vtt; charset=utf-8", headers=cdn_headers(max_age=86400, s_maxage=86400))
+        out_vtt = _shift_vtt_timestamps(vtt_text, offset_val) if offset_val > 0.05 else vtt_text
+        hdrs = cdn_headers(max_age=86400, s_maxage=86400) if offset_val <= 0.05 else {"Cache-Control": "no-store, no-transform", "Access-Control-Allow-Origin": "*"}
+        return Response(content=out_vtt, media_type="text/vtt; charset=utf-8", headers=hdrs)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Subtitle extraction timed out")
 
 
 @app.get("/api/main-stream/{short_code}")
+@app.get("/api/main-stream/{short_code}/video.mp4")
 async def api_main_stream(
     short_code: str,
     request: Request,
     a: int = -1,
     start: float = 0.0,
     hevc: int = 1,
+    mkv: int = 0,
 ):
-    """Smart first-try universal stream: inspects cached tracks & container up front and serves native Range or instant FFmpeg fMP4 with ZERO fallback reload."""
+    """Turbo zero-buffer stream: instant HTTP 206 Range passthrough whenever natively playable, or low-latency copy-remux fMP4."""
     import shutil
     from fastapi.responses import RedirectResponse
     from app.streamer.security import verify_stream_token, is_signing_required
@@ -1649,7 +1727,7 @@ async def api_main_stream(
 
     fdoc = None
     try:
-        fdoc = await files_col.find_one({"short_code": short_code}, {"filename": 1, "tracks_info": 1})
+        fdoc = await _get_file_cached(short_code)
     except Exception:
         fdoc = None
 
@@ -1663,24 +1741,31 @@ async def api_main_stream(
     if atracks and 0 <= target_a_idx < len(atracks):
         acodec = str((atracks[target_a_idx] or {}).get("codec_name") or (atracks[target_a_idx] or {}).get("codec") or "").lower()
 
-    is_native_container = fname.endswith((".mp4", ".m4v", ".webm"))
+    is_native_container = fname.endswith((".mp4", ".m4v", ".webm")) or (mkv == 1 and fname.endswith(".mkv"))
     needs_audio_convert = bool(re.match(r"^(ac3|eac3|dts|dca|truehd|mlp|pcm|flac|wma)", acodec))
     needs_video_transcode = bool(
         re.match(r"^(mpeg2video|mpeg4|msmpeg4|wmv|flv1|vp6|theora|divx|xvid)", vcodec)
         or (hevc == 0 and re.match(r"^(hevc|h265|hev1|hvc1)", vcodec))
     )
 
-    # Direct fast HTTP 206 Range only when container + video + audio are 100% natively playable and no track/seek override
+    # Instant HTTP 206 Range passthrough (full parallel Telegram prefetch + instant scrubbing + ZERO FFmpeg delay)
     if is_native_container and not needs_audio_convert and not needs_video_transcode and a < 0 and start <= 0.5:
         qs = f"?exp={request.query_params.get('exp')}&sig={request.query_params.get('sig')}" if request.query_params.get("sig") else ""
-        return RedirectResponse(url=f"/stream/{short_code}{qs}", status_code=307)
+        from app.streamer.security import get_cdn_base_url
+        _cdn = get_cdn_base_url()
+        _ext = ".webm" if fname.endswith(".webm") else (".mkv" if fname.endswith(".mkv") else ".mp4")
+        return RedirectResponse(url=f"{_cdn}/stream/{short_code}/video{_ext}{qs}", status_code=307)
 
     if not shutil.which("ffmpeg"):
         return RedirectResponse(url=f"/stream/{short_code}", status_code=307)
 
-    port = int(os.getenv("PORT", "8000"))
-    src_url = f"http://127.0.0.1:{port}/stream/{short_code}"
-    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt"]
+    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
+    # Ultra-low-latency FFmpeg startup flags: 1MB probe + 1s analyze + immediate packet flush
+    cmd = [
+        "ffmpeg", "-nostdin", "-loglevel", "error",
+        "-probesize", "1048576", "-analyzeduration", "1000000",
+        "-fflags", "+genpts+discardcorrupt+nobuffer",
+    ]
     if start > 0.5:
         cmd += ["-ss", f"{max(0.0, float(start)):.2f}"]
     cmd += ["-i", src_url, "-map", "0:v:0"]
@@ -1692,15 +1777,21 @@ async def api_main_stream(
     if needs_video_transcode:
         cmd += [
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "main",
+            "-crf", "24", "-pix_fmt", "yuv420p", "-profile:v", "main",
             "-vf", "scale='min(1280,iw)':-2",
         ]
     else:
         cmd += ["-c:v", "copy"]
 
+    # Zero-CPU audio copy when already AAC or MP3; otherwise fast AAC stereo
+    if acodec in ("aac", "mp3") and not needs_audio_convert:
+        cmd += ["-c:a", "copy"]
+    else:
+        cmd += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
+
     cmd += [
-        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart",
+        "-flush_packets", "1",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
         "-f", "mp4",
         "pipe:1",
     ]
@@ -1712,13 +1803,17 @@ async def api_main_stream(
     )
 
     async def _gen():
+        chunk_idx = 0
         try:
             while True:
                 if await request.is_disconnected():
                     break
-                chunk = await proc.stdout.read(256 * 1024)
+                # Flush tiny 32KB chunks first for sub-second first frame, then 128KB steady-state
+                read_sz = 32768 if chunk_idx < 16 else 131072
+                chunk = await proc.stdout.read(read_sz)
                 if not chunk:
                     break
+                chunk_idx += 1
                 yield chunk
         finally:
             if proc.returncode is None:
