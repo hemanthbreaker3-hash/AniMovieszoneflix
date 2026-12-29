@@ -771,6 +771,23 @@ async def watch_page(request: Request, short_code: str):
                         short_code=str(file_data.get("short_code") or short_code),
                     )
                 )
+                # Also prewarm HLS seg_0 + next 3 segments in background so HLS starts at T=0ms!
+                _hls_dur = float(((file_data.get("tracks_info") or {}).get("duration") if isinstance(file_data.get("tracks_info"), dict) else 0) or file_data.get("duration") or 0.0)
+                if _hls_dur > 0.5:
+                    from app.streamer.hls import get_or_build_hls_segment
+                    _hls_sc = str(file_data.get("short_code") or short_code)
+                    asyncio.create_task(
+                        get_or_build_hls_segment(
+                            short_code=_hls_sc,
+                            audio_idx=0,
+                            seg_idx=0,
+                            total_duration=_hls_dur,
+                            src_url=f"{_get_local_loopback_origin(request)}/stream/{_hls_sc}",
+                            fdoc=file_data,
+                            force_v=0,
+                            prewarm_next=True,
+                        )
+                    )
     except Exception:
         pass
 

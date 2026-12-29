@@ -1,4 +1,4 @@
-"""On-demand Virtual-VOD HLS (.m3u8 + 6s MPEG-TS segments) with disk LRU cache, next-segment prewarm, and Cloudflare CDN headers."""
+"""On-demand Virtual-VOD HLS (.m3u8 + 4s GOP-safe MPEG-TS segments) with disk LRU cache, next-3-segment prewarm, and Cloudflare CDN headers."""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,6 @@ import hashlib
 import logging
 import math
 import os
-import re
 import shutil
 import time
 from pathlib import Path
@@ -14,9 +13,9 @@ from typing import Dict
 
 logger = logging.getLogger(__name__)
 
-HLS_SEG_DUR = 6.0
+HLS_SEG_DUR = 4.0
 HLS_CACHE_DIR = Path("/tmp/hitler_hls_cache")
-HLS_CACHE_MAX_BYTES = 400 * 1024 * 1024  # 400 MiB strict cap so VPS disk never fills up
+HLS_CACHE_MAX_BYTES = 450 * 1024 * 1024  # 450 MiB strict cap so VPS disk never fills up
 
 _SEG_LOCKS: Dict[str, asyncio.Lock] = {}
 _PREWARM_INFLIGHT: set[str] = set()
@@ -25,7 +24,6 @@ _LAST_PRUNE_TS = 0.0
 
 def _get_lock(key: str) -> asyncio.Lock:
     if len(_SEG_LOCKS) > 4096:
-        # Clear unlocked entries
         for k in list(_SEG_LOCKS.keys()):
             if not _SEG_LOCKS[k].locked():
                 _SEG_LOCKS.pop(k, None)
@@ -103,7 +101,7 @@ def build_hls_playlist(
 
 def _seg_cache_path(short_code: str, audio_idx: int, seg_idx: int, force_v: int = 0) -> Path:
     HLS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(f"{short_code}:a{audio_idx}:fv{force_v}:s{seg_idx}".encode("utf-8")).hexdigest()[:24]
+    digest = hashlib.sha256(f"{short_code}:v2:a{audio_idx}:fv{force_v}:s{seg_idx}".encode("utf-8")).hexdigest()[:24]
     return HLS_CACHE_DIR / f"{digest}_{seg_idx}.ts"
 
 
@@ -119,63 +117,33 @@ async def _build_segment_file(
     if not shutil.which("ffmpeg"):
         return None
 
-    tinfo = (fdoc or {}).get("tracks_info") or {}
-    vtracks = tinfo.get("video_tracks") or []
-    atracks = tinfo.get("audio_tracks") or []
-    v0 = (vtracks[0] if vtracks else {}) or {}
-    vcodec = str(v0.get("codec_name") or v0.get("codec") or "").lower()
-    vpix = str(v0.get("pix_fmt") or "").lower()
-    vprof = str(v0.get("profile") or "").lower()
-
     target_a = max(0, int(audio_idx))
-    a0 = (atracks[target_a] if atracks and 0 <= target_a < len(atracks) else {}) or {}
-    acodec = str(a0.get("codec_name") or a0.get("codec") or "").lower()
-    achannels = int(a0.get("channels") or 0)
-
-    is_h264 = bool(re.match(r"^(h264|avc)", vcodec))
-    is_bad_h264 = bool(
-        is_h264
-        and (any(k in vpix for k in ("10le", "10be", "12le", "444", "422")) or "high 10" in vprof or "4:4:4" in vprof)
-    )
-    # MPEG-TS + 8-bit H.264 plays universally in hls.js & Safari; transcode HEVC/10-bit/VP9/legacy to 8-bit H.264
-    can_copy_video = bool(is_h264 and not is_bad_h264 and force_v == 0)
-    can_copy_audio = bool(acodec in ("aac", "mp3") and achannels <= 2)
-
     start_sec = seg_idx * HLS_SEG_DUR
+    tmp_path = cache_path.with_suffix(".tmp.ts")
+
+    # GOP-safe, frame-accurate, 100% browser/TV-universal 8-bit H.264 + stereo AAC-LC MPEG-TS segment
+    # Exact continuous PTS via aresample=first_pts=0 + -output_ts_offset (zero drift, zero looping on high-GOP MKVs!)
     cmd = [
         "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
         "-probesize", "262144" if seg_idx > 0 else "524288",
         "-analyzeduration", "300000" if seg_idx > 0 else "600000",
-        "-fflags", "+genpts+discardcorrupt+fastseek",
+        "-fflags", "+genpts+discardcorrupt",
         "-seekable", "1",
         "-reconnect", "1", "-reconnect_streamed", "1",
     ]
     if start_sec > 0.0:
-        cmd += ["-noaccurate_seek", "-ss", f"{start_sec:.3f}"]
+        cmd += ["-ss", f"{start_sec:.3f}"]
     cmd += [
         "-i", src_url,
-        "-t", f"{max(1.0, seg_dur):.3f}",
+        "-t", f"{max(0.5, seg_dur):.3f}",
         "-map", "0:v:0?",
         "-map", f"0:a:{target_a}?",
-    ]
-
-    if can_copy_video:
-        cmd += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
-    else:
-        cmd += [
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.0",
-            "-g", "48", "-sc_threshold", "0",
-            "-vf", "scale='min(1280,iw)':-2",
-        ]
-
-    if can_copy_audio:
-        cmd += ["-c:a", "copy"]
-    else:
-        cmd += ["-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
-
-    tmp_path = cache_path.with_suffix(".tmp.ts")
-    cmd += [
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+        "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.0",
+        "-g", "48", "-sc_threshold", "0",
+        "-vf", "scale='min(1280,iw)':-2",
+        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000",
+        "-af", "aresample=async=1:first_pts=0",
         "-output_ts_offset", f"{start_sec:.3f}",
         "-muxdelay", "0", "-muxpreload", "0",
         "-max_muxing_queue_size", "2048",
@@ -221,7 +189,7 @@ async def get_or_build_hls_segment(
     force_v: int = 0,
     prewarm_next: bool = True,
 ) -> bytes | None:
-    """Return cached 6s MPEG-TS segment or build on-demand with single-flight locking and next-2-segment prewarm."""
+    """Return cached 4s MPEG-TS segment or build on-demand with single-flight locking and next-3-segment prewarm."""
     cache_path = _seg_cache_path(short_code, audio_idx, seg_idx, force_v=force_v)
     if cache_path.exists() and cache_path.stat().st_size >= 188:
         try:
@@ -237,7 +205,7 @@ async def get_or_build_hls_segment(
                 data = cache_path.read_bytes()
             else:
                 start = seg_idx * HLS_SEG_DUR
-                seg_dur = min(HLS_SEG_DUR, max(1.0, float(total_duration or HLS_SEG_DUR) - start))
+                seg_dur = min(HLS_SEG_DUR, max(0.5, float(total_duration or HLS_SEG_DUR) - start))
                 data = await _build_segment_file(
                     cache_path=cache_path,
                     src_url=src_url,
@@ -248,10 +216,10 @@ async def get_or_build_hls_segment(
                     force_v=force_v,
                 )
 
-    # Proactive background prewarm of next 2 segments (12s lookahead) for zero-buffer playback
+    # Proactive background prewarm of next 3 segments (12s lookahead) for zero-buffer playback
     if data and prewarm_next and total_duration > 0:
         max_segs = int(math.ceil(total_duration / HLS_SEG_DUR))
-        for nxt in (seg_idx + 1, seg_idx + 2):
+        for nxt in (seg_idx + 1, seg_idx + 2, seg_idx + 3):
             if nxt >= max_segs:
                 break
             nxt_path = _seg_cache_path(short_code, audio_idx, nxt, force_v=force_v)

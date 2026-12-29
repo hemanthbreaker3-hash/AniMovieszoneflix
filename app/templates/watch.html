@@ -10790,9 +10790,12 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         isHlsMode = true;
         var hls = new window.Hls({
           startPosition: startAt,
-          maxBufferLength: 24,
-          maxMaxBufferLength: 60,
-          backBufferLength: 20,
+          maxBufferLength: 20,
+          maxMaxBufferLength: 48,
+          backBufferLength: 15,
+          maxBufferHole: 0.5,
+          nudgeOffset: 0.15,
+          nudgeMaxRetry: 8,
           fragLoadingTimeOut: 30000,
           manifestLoadingTimeOut: 20000,
           fragLoadingMaxRetry: 4,
@@ -11094,19 +11097,36 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       } catch (_) {}
     });
 
-    seekRange.addEventListener('touchstart', function (e) { e.stopPropagation(); isSeeking = true; }, { passive: true });
-    seekRange.addEventListener('mousedown', function (e) { e.stopPropagation(); isSeeking = true; });
-    seekRange.addEventListener('input', function () {
+    var seekChangedByInput = false;
+    function commitSeekRange() {
+      var wasSeeking = isSeeking;
+      isSeeking = false;
+      if (!wasSeeking && !seekChangedByInput) return;
+      seekChangedByInput = false;
+      var dur = getTotalDuration();
+      if (dur > 0) doSeek((Number(seekRange.value) / 1000) * dur);
+    }
+    seekRange.addEventListener('touchstart', function (e) { e.stopPropagation(); isSeeking = true; seekChangedByInput = false; }, { passive: true });
+    seekRange.addEventListener('mousedown', function (e) { e.stopPropagation(); isSeeking = true; seekChangedByInput = false; });
+    seekRange.addEventListener('input', function (e) {
+      e.stopPropagation();
       isSeeking = true;
+      seekChangedByInput = true;
       var pct = Number(seekRange.value) / 10;
       updateSeekFill(pct);
       var dur = getTotalDuration();
       if (dur > 0) renderTimeLabel((pct / 100) * dur, dur);
     });
-    seekRange.addEventListener('change', function () {
-      isSeeking = false;
-      var dur = getTotalDuration();
-      if (dur > 0) doSeek((Number(seekRange.value) / 1000) * dur);
+    seekRange.addEventListener('change', function (e) { e.stopPropagation(); commitSeekRange(); });
+    seekRange.addEventListener('touchend', function (e) { e.stopPropagation(); commitSeekRange(); }, { passive: true });
+    seekRange.addEventListener('touchcancel', function () { isSeeking = false; seekChangedByInput = false; }, { passive: true });
+    seekRange.addEventListener('mouseup', function (e) { e.stopPropagation(); commitSeekRange(); });
+    // Prevent taps inside control bar or menus from ever triggering video tap-to-hide
+    [document.getElementById('mpMainBar'), audioMenu, subMenu, qualMenu, lockBtn, centerBtn].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
+      el.addEventListener('touchend', function (e) { e.stopPropagation(); }, { passive: true });
+      el.addEventListener('mousedown', function (e) { e.stopPropagation(); });
     });
 
     audioBtn.addEventListener('click', function (e) {
@@ -11266,7 +11286,9 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       blackGuardTimer = setTimeout(function () {
         if (!vid.paused && vid.readyState >= 2 && vid.videoWidth === 0 && remuxUsed < 2) {
           remuxUsed = 2;
-          switchToUniversalRemux(getShortCode(), true);
+          forceTranscodeVideo = 1;
+          if (isHlsMode) loadHlsStream(getShortCode(), activeAudioIdx, getLogicalTime());
+          else switchToUniversalRemux(getShortCode(), true);
         }
       }, 2200);
     });
