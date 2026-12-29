@@ -10632,6 +10632,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
   }
 </style>
 
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 <script id="dualPlayerModeScript">
 (function initDualPlayerEngine() {
   var ENGINE_KEY = 'p4u_player_engine';
@@ -10758,6 +10759,84 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
     var qualMenu = document.getElementById('mpQualityMenu');
 
     var INITIAL_FILE_DURATION = Number({{ ((file.tracks_info.duration if file and file.tracks_info else 0) or (file.duration if file else 0) or 0)|tojson }}) || 0;
+    var CDN_ORIGIN = String({{ (cdn_base_url or '')|tojson }} || '').replace(/\/+$/, '');
+    var hlsInst = null;
+    var isHlsMode = false;
+
+    function destroyHls() {
+      if (hlsInst) {
+        try { hlsInst.destroy(); } catch (_) {}
+        hlsInst = null;
+      }
+      isHlsMode = false;
+    }
+
+    function hlsManifestUrl(sc, audioIdx, forceV) {
+      var base = CDN_ORIGIN || ((typeof PLAY_ORIGIN === 'string' && PLAY_ORIGIN) ? PLAY_ORIGIN : '');
+      var qs = [];
+      if (forceV) qs.push('fv=1');
+      if (signedQuery) qs.push(signedQuery.replace(/^\?/, ''));
+      return base + '/api/hls/' + sc + '/a' + Math.max(0, Number(audioIdx) || 0) + '/index.m3u8' + (qs.length ? '?' + qs.join('&') : '');
+    }
+
+    function loadHlsStream(sc, audioIdx, startSec, onFallback) {
+      destroyHls();
+      var url = hlsManifestUrl(sc, audioIdx, forceTranscodeVideo);
+      var startAt = (isFinite(startSec) && startSec > 0.5) ? Number(startSec) : -1;
+      seekBaseOffset = 0;
+      activeAudioIdx = Math.max(0, Number(audioIdx) || 0);
+
+      if (window.Hls && window.Hls.isSupported()) {
+        isHlsMode = true;
+        var hls = new window.Hls({
+          startPosition: startAt,
+          maxBufferLength: 24,
+          maxMaxBufferLength: 60,
+          backBufferLength: 20,
+          fragLoadingTimeOut: 30000,
+          manifestLoadingTimeOut: 20000,
+          fragLoadingMaxRetry: 4,
+          manifestLoadingMaxRetry: 2,
+          enableWorker: true,
+          lowLatencyMode: false
+        });
+        hlsInst = hls;
+        var fellBack = false;
+        hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+          attachSyncedSubtitle(sc);
+          vid.play().catch(function () {});
+        });
+        hls.on(window.Hls.Events.ERROR, function (_ev, data) {
+          if (!data || !data.fatal) return;
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !fellBack) {
+            try { hls.recoverMediaError(); return; } catch (_) {}
+          }
+          if (fellBack) return;
+          fellBack = true;
+          destroyHls();
+          if (typeof onFallback === 'function') onFallback();
+        });
+        hls.loadSource(url);
+        hls.attachMedia(vid);
+        return true;
+      }
+
+      if (vid.canPlayType && vid.canPlayType('application/vnd.apple.mpegurl')) {
+        isHlsMode = true;
+        vid.src = url;
+        vid.load();
+        if (startAt > 0.5) {
+          vid.addEventListener('loadedmetadata', function _hlsNativeSeek() {
+            vid.removeEventListener('loadedmetadata', _hlsNativeSeek);
+            try { if (isFinite(vid.duration) && startAt < vid.duration - 2) vid.currentTime = startAt; } catch (_) {}
+          });
+        }
+        attachSyncedSubtitle(sc);
+        vid.play().catch(function () {});
+        return true;
+      }
+      return false;
+    }
     var activeAudioIdx = -1;
     var activeSubTrack = null;
     var triggerTrackLoad = null;
@@ -10797,7 +10876,8 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         var qParts = [];
         if (signedQuery) qParts.push(signedQuery.replace(/^\?/, ''));
         if (seekBaseOffset > 0.05) qParts.push('offset=' + seekBaseOffset.toFixed(2));
-        trEl.src = '/api/sub/' + sc + '/' + activeSubTrack.origIdx + '.vtt' + (qParts.length ? '?' + qParts.join('&') : '');
+        var subOrigin = (seekBaseOffset <= 0.05 && CDN_ORIGIN) ? CDN_ORIGIN : '';
+        trEl.src = subOrigin + '/api/sub/' + sc + '/' + activeSubTrack.origIdx + '.vtt' + (qParts.length ? '?' + qParts.join('&') : '');
         vid.appendChild(trEl);
         setTimeout(function () {
           try {
@@ -10900,8 +10980,8 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         if (typeof triggerTrackLoad === 'function') triggerTrackLoad();
       }
 
-      // Fast-path 1: Native HTTP 206 Range stream (instant full-timeline browser seek)
-      if (activeAudioIdx < 0 && seekBaseOffset === 0 && isFinite(vid.duration) && vid.duration > 0) {
+      // Fast-path 1: HLS mode OR Native HTTP 206 Range stream (instant full-timeline seek on ALL audio & subtitle tracks!)
+      if ((isHlsMode || (activeAudioIdx < 0 && seekBaseOffset === 0)) && isFinite(vid.duration) && vid.duration > 0) {
         clearTimeout(remuxSeekDebounce);
         try { vid.currentTime = targetSec; } catch (_) {}
         return;
@@ -11172,6 +11252,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       vid.play().catch(function () {});
     }
     vid.addEventListener('error', function () {
+      if (isHlsMode) return;
       var scNow = getShortCode();
       if (!scNow || remuxUsed >= 2) return;
       remuxUsed += 1;
@@ -11546,10 +11627,13 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       var _sInit = document.getElementById('mpSubList');
       if (_sInit) _sInit.innerHTML = '<button class="active">Off</button>';
 
-      // 1. INSTANT PLAYBACK AT T=0ms: set vid.src IMMEDIATELY without waiting for /api/tracks!
-      var directBase = (typeof PLAY_ORIGIN === 'string' && PLAY_ORIGIN) ? PLAY_ORIGIN : '';
+      // 1. PRIMARY HLS STREAMING ENGINE (full-timeline seek, Cloudflare CDN .ts edge cache, universal codec & multi-audio!)
+      var directBase = CDN_ORIGIN || ((typeof PLAY_ORIGIN === 'string' && PLAY_ORIGIN) ? PLAY_ORIGIN : '');
       var immediateUrl = directBase + '/stream/' + sc + '/video.mp4';
-      if (overrideSc || !vid.src || vid.src.indexOf(sc) === -1) {
+      function startDirectMp4Fallback() {
+        destroyHls();
+        activeAudioIdx = -1;
+        seekBaseOffset = 0;
         vid.src = immediateUrl;
         vid.load();
         if (savedPos > 10) {
@@ -11569,12 +11653,24 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         vid.play().catch(function () {});
       }
 
+      if (overrideSc || !hlsInst || vid.dataset.hlsSc !== sc) {
+        vid.dataset.hlsSc = sc;
+        var startedHls = loadHlsStream(sc, 0, savedPos > 10 ? savedPos : 0, startDirectMp4Fallback);
+        if (startedHls && savedPos > 10) {
+          resumeBar.querySelector('#mpResumeTxt').textContent = 'Resumed ' + fmt(savedPos);
+          resumeBar.classList.add('show');
+          clearTimeout(resumeHideTimer);
+          resumeHideTimer = setTimeout(function () { resumeBar.classList.remove('show'); }, 4500);
+        }
+        if (!startedHls) startDirectMp4Fallback();
+      }
+
       // 2. DEFERRED + ON-DEMAND TRACK LOADING (never delays first frame, loads immediately if Audio/CC clicked)
       var tracksFetched = false;
       function loadTracksInBackground() {
         if (tracksFetched) return;
         tracksFetched = true;
-        fetch('/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
+        fetch((CDN_ORIGIN || '') + '/api/tracks/' + sc).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (info) {
           if (!info || getShortCode() !== sc) return;
           var _probeDur = Number(info.duration || (info.format && info.format.duration) || 0); if (isFinite(_probeDur) && _probeDur > knownDuration) { knownDuration = _probeDur; syncDurationUI(); }
           // Proactive universal compatibility check: catch 10-bit H.264, unsupported HEVC, or non-browser audio (AC3/EAC3/DTS/FLAC/Opus/5.1) immediately
@@ -11629,9 +11725,25 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
                     }
                   } catch (_) {}
 
-                  // Universal server copy-remux switch (zero re-encode on video, lip-synced subtitles)
-                  activeAudioIdx = item.origIdx;
                   var resumeAt = getLogicalTime();
+                  // Primary HLS multi-audio switch: full timeline, instant seek, 100% lip-synced subtitles, CDN cached!
+                  if (isHlsMode || (window.Hls && window.Hls.isSupported())) {
+                    var okHls = loadHlsStream(sc, item.origIdx, resumeAt, function () {
+                      activeAudioIdx = item.origIdx;
+                      seekBaseOffset = resumeAt;
+                      var qsFb = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + (forceTranscodeVideo ? 0 : canHevc) + '&mkv=0&a=' + item.origIdx + (forceTranscodeVideo ? '&force_v=1' : '') + (resumeAt > 0.5 ? '&start=' + resumeAt.toFixed(1) : '');
+                      vid.src = '/api/main-stream/' + sc + qsFb;
+                      vid.load();
+                      attachSyncedSubtitle(sc);
+                      vid.play().catch(function () {});
+                    });
+                    if (okHls) {
+                      showHud('🎧', item.name, null);
+                      return;
+                    }
+                  }
+                  // Fallback server copy-remux switch
+                  activeAudioIdx = item.origIdx;
                   seekBaseOffset = resumeAt;
                   var qs = (signedQuery ? signedQuery + '&' : '?') + 'hevc=' + (forceTranscodeVideo ? 0 : canHevc) + '&mkv=0&a=' + item.origIdx + (forceTranscodeVideo ? '&force_v=1' : '') + (resumeAt > 0.5 ? '&start=' + resumeAt.toFixed(1) : '');
                   vid.src = '/api/main-stream/' + sc + qs;

@@ -782,6 +782,7 @@ async def watch_page(request: Request, short_code: str):
             "file": file_data,
             "base_url": cf_base,
             "stream_base_url": cf_base,
+            "cdn_base_url": __import__("app.streamer.security", fromlist=["get_cdn_base_url"]).get_cdn_base_url(),
             "player_settings": player_settings,
             "title_slug": title_slug or "",
             "title_page": title_page,
@@ -1281,7 +1282,7 @@ async def get_tracks(short_code: str, request: Request):
     now = time.monotonic()
     mem_cached = _TRACKS_CACHE.get(short_code)
     if mem_cached and (now - mem_cached[0]) < _TRACKS_CACHE_TTL:
-        return JSONResponse(mem_cached[1], headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
+        return JSONResponse(mem_cached[1], headers={"Cache-Control": "public, max-age=86400, s-maxage=86400", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
     file_data = await _get_file_cached(short_code)
     if not file_data:
         raise HTTPException(status_code=404, detail="File not found")
@@ -1291,7 +1292,7 @@ async def get_tracks(short_code: str, request: Request):
         if len(_TRACKS_CACHE) > 5000:
             _TRACKS_CACHE.clear()
         _TRACKS_CACHE[short_code] = (now, cached)
-        return JSONResponse(cached, headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
+        return JSONResponse(cached, headers={"Cache-Control": "public, max-age=86400, s-maxage=86400", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
 
     if file_data.get("external_url") and not (file_data.get("chat_id") or file_data.get("storage_chat_id")):
         return JSONResponse({
@@ -1345,7 +1346,7 @@ async def get_tracks(short_code: str, request: Request):
             except Exception:
                 pass
 
-        return JSONResponse(tracks_info, headers={"Cache-Control": "public, max-age=3600, s-maxage=3600"})
+        return JSONResponse(tracks_info, headers={"Cache-Control": "public, max-age=86400, s-maxage=86400", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
 
     except HTTPException:
         raise
@@ -1861,6 +1862,135 @@ async def api_main_stream(
         "X-Accel-Buffering": "no",
     }
     return StreamingResponse(_gen(), media_type="video/mp4", headers=headers)
+
+
+@app.get("/api/hls/{short_code}/a{audio_idx}/index.m3u8")
+async def api_hls_playlist(
+    short_code: str,
+    audio_idx: int,
+    request: Request,
+    fv: int = 0,
+):
+    """Serve RFC 8216 Virtual-VOD HLS playlist (.m3u8) with exact full duration and Cloudflare CDN headers."""
+    import shutil
+    from app.streamer.hls import build_hls_playlist, get_or_build_hls_segment
+    from app.streamer.probe import probe_tracks_from_url
+    from app.streamer.security import verify_stream_token, is_signing_required
+
+    if is_signing_required():
+        if not verify_stream_token(short_code, request.query_params.get("exp"), request.query_params.get("sig")):
+            raise HTTPException(status_code=403, detail="Invalid or expired stream token")
+    if audio_idx < 0 or audio_idx > 32:
+        raise HTTPException(status_code=400, detail="Invalid audio track")
+    if not shutil.which("ffmpeg"):
+        raise HTTPException(status_code=503, detail="ffmpeg not installed")
+
+    fdoc = await _get_file_cached(short_code)
+    if not fdoc:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    tinfo = fdoc.get("tracks_info") if isinstance(fdoc.get("tracks_info"), dict) else {}
+    dur = float(tinfo.get("duration") or fdoc.get("duration") or 0.0)
+    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
+
+    if dur <= 0.5:
+        probed = await probe_tracks_from_url(src_url, fallback_duration=dur)
+        if probed and not probed.get("error"):
+            dur = float(probed.get("duration") or 0.0)
+            tinfo = probed
+            fdoc = dict(fdoc)
+            fdoc["tracks_info"] = probed
+            fdoc["duration"] = dur
+            try:
+                await files_col.update_one(
+                    {"short_code": short_code},
+                    {"$set": {"tracks_info": probed, "duration": dur}},
+                )
+            except Exception:
+                pass
+
+    if dur <= 0.5:
+        raise HTTPException(status_code=404, detail="Duration unavailable for HLS")
+
+    q_parts = []
+    if fv:
+        q_parts.append("fv=1")
+    if request.query_params.get("sig") and request.query_params.get("exp"):
+        q_parts.append(f"exp={request.query_params.get('exp')}&sig={request.query_params.get('sig')}")
+    playlist = build_hls_playlist(short_code, audio_idx, dur, query_str="&".join(q_parts))
+
+    # Proactively start building seg_0.ts in background while browser parses index.m3u8
+    asyncio.create_task(
+        get_or_build_hls_segment(
+            short_code=short_code,
+            audio_idx=audio_idx,
+            seg_idx=0,
+            total_duration=dur,
+            src_url=src_url,
+            fdoc=fdoc,
+            force_v=int(bool(fv)),
+            prewarm_next=True,
+        )
+    )
+
+    headers = {
+        "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        "CDN-Cache-Control": "public, max-age=3600",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=3600",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Type",
+    }
+    return Response(content=playlist, media_type="application/vnd.apple.mpegurl", headers=headers)
+
+
+@app.get("/api/hls/{short_code}/a{audio_idx}/seg_{seg_idx}.ts")
+async def api_hls_segment(
+    short_code: str,
+    audio_idx: int,
+    seg_idx: int,
+    request: Request,
+    fv: int = 0,
+):
+    """Serve 6-second MPEG-TS HLS segment with 7-day Cloudflare CDN immutable caching and next-2-segment prewarm."""
+    from app.streamer.hls import get_or_build_hls_segment
+    from app.streamer.security import verify_stream_token, is_signing_required
+
+    if is_signing_required():
+        if not verify_stream_token(short_code, request.query_params.get("exp"), request.query_params.get("sig")):
+            raise HTTPException(status_code=403, detail="Invalid or expired stream token")
+    if audio_idx < 0 or audio_idx > 32 or seg_idx < 0 or seg_idx > 50000:
+        raise HTTPException(status_code=400, detail="Invalid HLS segment parameters")
+
+    fdoc = await _get_file_cached(short_code)
+    if not fdoc:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    tinfo = fdoc.get("tracks_info") if isinstance(fdoc.get("tracks_info"), dict) else {}
+    dur = float(tinfo.get("duration") or fdoc.get("duration") or 0.0)
+    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
+
+    seg_bytes = await get_or_build_hls_segment(
+        short_code=short_code,
+        audio_idx=audio_idx,
+        seg_idx=seg_idx,
+        total_duration=dur,
+        src_url=src_url,
+        fdoc=fdoc,
+        force_v=int(bool(fv)),
+        prewarm_next=True,
+    )
+    if not seg_bytes:
+        raise HTTPException(status_code=404, detail="HLS segment unavailable")
+
+    headers = {
+        "Cache-Control": "public, max-age=604800, s-maxage=604800, immutable",
+        "CDN-Cache-Control": "public, max-age=604800, immutable",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=604800, immutable",
+        "Content-Length": str(len(seg_bytes)),
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Type",
+    }
+    return Response(content=seg_bytes, media_type="video/mp2t", headers=headers)
 
 
 @app.get("/tv", response_class=HTMLResponse)

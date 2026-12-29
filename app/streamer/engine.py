@@ -903,7 +903,7 @@ async def get_streaming_response(
     # Streams: no-store so proxies/players do not cache partial ranges incorrectly.
     # Full downloads may be briefly cached.
     # Cloudflare CDN Origin Range Requests require public Cache-Control + strong ETag + Accept-Ranges: bytes
-    cache_control = "public, max-age=86400, s-maxage=86400, no-transform"
+    cache_control = "public, max-age=604800, s-maxage=604800, immutable, no-transform"
 
     headers = {
         "Content-Type": content_type,
@@ -914,19 +914,19 @@ async def get_streaming_response(
         "Accept-Ranges": "bytes",
         "Content-Encoding": "identity",
         "Cache-Control": cache_control,
-        "CDN-Cache-Control": "public, max-age=86400",
-        "Cloudflare-CDN-Cache-Control": "public, max-age=86400",
+        "CDN-Cache-Control": "public, max-age=604800, immutable",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=604800, immutable",
+        "Last-Modified": "Wed, 01 Jan 2025 00:00:00 GMT",
         "Connection": "keep-alive",
         "Keep-Alive": "timeout=120, max=1000",
         "X-Content-Type-Options": "nosniff",
         "X-Accel-Buffering": "no",
         "X-Download-Options": "noopen",
-        "Vary": "Range",
         "Timing-Allow-Origin": "*",
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
         "Access-Control-Allow-Headers": "Range, Content-Type, Accept, Origin",
-        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Disposition, Content-Type",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, Content-Disposition, Content-Type, ETag",
     }
     etag_src = f"{file_size}:{chat_id}:{message_id}:{file_id or ''}".encode("utf-8")
     headers["ETag"] = f'"{hashlib.md5(etag_src).hexdigest()}"'
