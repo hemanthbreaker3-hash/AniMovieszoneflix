@@ -10633,6 +10633,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
+<script>if(!window.Hls){document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.18/hls.min.js"><\/script>');}</script>
 <script id="dualPlayerModeScript">
 (function initDualPlayerEngine() {
   var ENGINE_KEY = 'p4u_player_engine';
@@ -10760,8 +10761,15 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 
     var INITIAL_FILE_DURATION = Number({{ ((file.tracks_info.duration if file and file.tracks_info else 0) or (file.duration if file else 0) or 0)|tojson }}) || 0;
     var CDN_ORIGIN = String({{ (cdn_base_url or '')|tojson }} || '').replace(/\/+$/, '');
+    var APP_STREAMING_ENABLED = {{ (player_settings.streaming_enabled is not sameas false)|tojson }};
+    var APP_BUILT_IN_PLAYER_ENABLED = {{ (player_settings.built_in_player_enabled is not sameas false)|tojson }};
+    var APP_AUTO_PLAYER_REDIRECT = {{ (player_settings.auto_player_redirect is sameas true)|tojson }};
+    var APP_DOWNLOADS_ENABLED = {{ (player_settings.downloads_enabled is not sameas false)|tojson }};
+    var APP_FILESTORE_BOT = {{ (player_settings.filestore_bot_username or '')|tojson }};
     var hlsInst = null;
     var isHlsMode = false;
+    var activeBurnSubIdx = -1;
+    var bypassAutoRedirect = false;
 
     function destroyHls() {
       if (hlsInst) {
@@ -10771,17 +10779,26 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       isHlsMode = false;
     }
 
-    function hlsManifestUrl(sc, audioIdx, forceV) {
-      var base = CDN_ORIGIN || ((typeof PLAY_ORIGIN === 'string' && PLAY_ORIGIN) ? PLAY_ORIGIN : '');
+    function getVpsOrigin() {
+      return (typeof IS_SAME_VPS_HOST !== 'undefined' && !IS_SAME_VPS_HOST && typeof HAS_DIRECT_TUNNEL !== 'undefined' && HAS_DIRECT_TUNNEL && typeof STREAM_ORIGIN === 'string' && STREAM_ORIGIN)
+        ? STREAM_ORIGIN
+        : ((typeof PLAY_ORIGIN === 'string' && PLAY_ORIGIN) ? PLAY_ORIGIN : '');
+    }
+
+    function hlsManifestUrl(sc, audioIdx, forceV, forceLocalOrigin, burnSubIdx) {
+      var vpsBase = getVpsOrigin();
+      var base = forceLocalOrigin ? vpsBase : (CDN_ORIGIN || vpsBase);
       var qs = [];
       if (forceV) qs.push('fv=1');
+      if (typeof burnSubIdx === 'number' && burnSubIdx >= 0) qs.push('sub=' + burnSubIdx);
       if (signedQuery) qs.push(signedQuery.replace(/^\?/, ''));
       return base + '/api/hls/' + sc + '/a' + Math.max(0, Number(audioIdx) || 0) + '/index.m3u8' + (qs.length ? '?' + qs.join('&') : '');
     }
 
-    function loadHlsStream(sc, audioIdx, startSec, onFallback) {
+    function loadHlsStream(sc, audioIdx, startSec, onFallback, _retriedLocal, burnSubOverride) {
       destroyHls();
-      var url = hlsManifestUrl(sc, audioIdx, forceTranscodeVideo);
+      var bSub = (typeof burnSubOverride === 'number') ? burnSubOverride : activeBurnSubIdx;
+      var url = hlsManifestUrl(sc, audioIdx, forceTranscodeVideo, !!_retriedLocal, bSub);
       var startAt = (isFinite(startSec) && startSec > 0.5) ? Number(startSec) : -1;
       seekBaseOffset = 0;
       activeAudioIdx = Math.max(0, Number(audioIdx) || 0);
@@ -10796,23 +10813,36 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
           maxBufferHole: 0.5,
           nudgeOffset: 0.15,
           nudgeMaxRetry: 8,
-          fragLoadingTimeOut: 30000,
-          manifestLoadingTimeOut: 20000,
-          fragLoadingMaxRetry: 4,
-          manifestLoadingMaxRetry: 2,
+          fragLoadingTimeOut: 45000,
+          manifestLoadingTimeOut: 30000,
+          fragLoadingMaxRetry: 5,
+          fragLoadingRetryDelay: 1000,
+          manifestLoadingMaxRetry: 3,
+          manifestLoadingRetryDelay: 1000,
           enableWorker: true,
           lowLatencyMode: false
         });
         hlsInst = hls;
         var fellBack = false;
+        var mediaRecoveries = 0;
+        var netRecoveries = 0;
         hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
           attachSyncedSubtitle(sc);
           vid.play().catch(function () {});
         });
         hls.on(window.Hls.Events.ERROR, function (_ev, data) {
           if (!data || !data.fatal) return;
-          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !fellBack) {
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2 && !fellBack) {
+            mediaRecoveries++;
             try { hls.recoverMediaError(); return; } catch (_) {}
+          }
+          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRecoveries < 2 && !fellBack) {
+            netRecoveries++;
+            if (CDN_ORIGIN && !_retriedLocal) {
+              loadHlsStream(sc, audioIdx, getLogicalTime() || startSec, onFallback, true);
+              return;
+            }
+            try { hls.startLoad(); return; } catch (_) {}
           }
           if (fellBack) return;
           fellBack = true;
@@ -10870,7 +10900,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       try {
         vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
         Array.from(vid.textTracks || []).forEach(function (t) { t.mode = 'disabled'; });
-        if (!activeSubTrack || !sc) return;
+        if (!activeSubTrack || activeSubTrack.isBitmap || !sc) return;
         var trEl = document.createElement('track');
         trEl.kind = 'subtitles';
         trEl.label = activeSubTrack.name;
@@ -10879,7 +10909,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         var qParts = [];
         if (signedQuery) qParts.push(signedQuery.replace(/^\?/, ''));
         if (seekBaseOffset > 0.05) qParts.push('offset=' + seekBaseOffset.toFixed(2));
-        var subOrigin = (seekBaseOffset <= 0.05 && CDN_ORIGIN) ? CDN_ORIGIN : '';
+        var subOrigin = (seekBaseOffset <= 0.05 && CDN_ORIGIN) ? CDN_ORIGIN : getVpsOrigin();
         trEl.src = subOrigin + '/api/sub/' + sc + '/' + activeSubTrack.origIdx + '.vtt' + (qParts.length ? '?' + qParts.join('&') : '');
         vid.appendChild(trEl);
         setTimeout(function () {
@@ -11578,9 +11608,74 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       }
     });
 
+    function showAppSettingsOverlay(title, desc, sc, allowPlayInBrowser) {
+      destroyHls();
+      try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (_) {}
+      var wrapEl = document.getElementById('mainCustomPlayerWrap');
+      if (!wrapEl) return;
+      var oldOv = document.getElementById('mpAppSettingsNotice');
+      if (oldOv) oldOv.remove();
+      var ov = document.createElement('div');
+      ov.id = 'mpAppSettingsNotice';
+      ov.style.cssText = 'position:absolute;inset:0;z-index:55;background:rgba(10,10,14,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:12px;color:#f5f5f7;';
+      var vpsUrl = getVpsOrigin() + '/stream/' + sc + '/video.mp4';
+      var dlHref = APP_DOWNLOADS_ENABLED
+        ? (getVpsOrigin() + '/dl/' + sc)
+        : (APP_FILESTORE_BOT ? ('https://t.me/' + APP_FILESTORE_BOT + '?start=file_' + sc) : '');
+      var btnsHtml = '';
+      if (APP_STREAMING_ENABLED) {
+        var isAndroid = /android/i.test(navigator.userAgent || '');
+        var extHref = isAndroid
+          ? ('intent://' + vpsUrl.replace(/^https?:\/\//i, '') + '#Intent;type=video/*;scheme=' + (vpsUrl.indexOf('https://') === 0 ? 'https' : 'http') + ';end')
+          : ('vlc://' + vpsUrl);
+        btnsHtml += '<a href="' + extHref + '" style="background:#f59e0b;color:#09090b;font-weight:800;padding:10px 18px;border-radius:10px;text-decoration:none;font-size:14px;">Open in External Player</a>';
+      }
+      if (allowPlayInBrowser && APP_STREAMING_ENABLED && APP_BUILT_IN_PLAYER_ENABLED) {
+        btnsHtml += '<button type="button" id="mpBypassRedirectBtn" style="background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.22);font-weight:700;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:13px;">Play in Browser</button>';
+      }
+      if (dlHref) {
+        btnsHtml += '<a href="' + dlHref + '" style="background:#16a34a;color:#fff;font-weight:700;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:13px;">' + (APP_DOWNLOADS_ENABLED ? 'Download File' : 'Get in Telegram') + '</a>';
+      }
+      ov.innerHTML = '<div style="font-size:18px;font-weight:800;color:#fbbf24">' + title + '</div>'
+        + '<div style="max-width:380px;font-size:13px;color:#cbd5e1;line-height:1.5">' + desc + '</div>'
+        + '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px">' + btnsHtml + '</div>';
+      wrapEl.appendChild(ov);
+      var bBtn = document.getElementById('mpBypassRedirectBtn');
+      if (bBtn) {
+        bBtn.addEventListener('click', function () {
+          bypassAutoRedirect = true;
+          ov.remove();
+          window.__startMainCustomPlayer(sc, resumeOverride);
+        });
+      }
+    }
+
     window.__startMainCustomPlayer = function (overrideSc, resumeOverride) {
       var sc = overrideSc || getShortCode();
       if (!sc) return;
+      var oldOv = document.getElementById('mpAppSettingsNotice');
+      if (oldOv) oldOv.remove();
+
+      // Strictly respect Admin App Settings
+      if (!APP_STREAMING_ENABLED) {
+        showAppSettingsOverlay('Streaming Disabled', 'Streaming is currently turned off in App Settings.', sc, false);
+        return;
+      }
+      if (!APP_BUILT_IN_PLAYER_ENABLED) {
+        showAppSettingsOverlay('Built-in Player Disabled', 'Use an external player or download option below as configured in App Settings.', sc, false);
+        return;
+      }
+      if (APP_AUTO_PLAYER_REDIRECT && !bypassAutoRedirect) {
+        var vpsUrl = getVpsOrigin() + '/stream/' + sc + '/video.mp4';
+        var isAndroid = /android/i.test(navigator.userAgent || '');
+        var extHref = isAndroid
+          ? ('intent://' + vpsUrl.replace(/^https?:\/\//i, '') + '#Intent;type=video/*;scheme=' + (vpsUrl.indexOf('https://') === 0 ? 'https' : 'http') + ';end')
+          : ('vlc://' + vpsUrl);
+        showAppSettingsOverlay('Opening External Player…', 'Automatic player redirect is enabled in App Settings.', sc, true);
+        try { window.location.href = extHref; } catch (_) {}
+        return;
+      }
+      activeBurnSubIdx = -1;
       qualLbl.textContent = getCurQualityLabel();
 
       // Detect native MKV support (Chrome/Edge/Android/Chromium TVs play H.264+AAC MKV directly via fast HTTP 206 Range!)
@@ -11781,14 +11876,14 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 
           var sList = document.getElementById('mpSubList');
           var sTracks = info.subtitle_tracks || [];
-          // Skip unrenderable bitmap PGS/VobSub/DVB subtitles while keeping true FFmpeg 0:s:{origIdx} index
+          // Support ALL subtitle types: text (SRT/ASS/VTT/mov_text -> instant WebVTT) AND bitmap (PGS/VobSub/DVB -> HLS burn-in!)
           var bitmapRe = /^(hdmv_pgs_subtitle|pgssub|dvd_subtitle|vobsub|dvb_subtitle|xsub)$/i;
           var mappedSubs = [];
           sTracks.forEach(function (tr, origIdx) {
             var scodec = String((tr && (tr.codec_name || tr.codec)) || '').toLowerCase();
-            if (bitmapRe.test(scodec)) return;
+            var isBmp = bitmapRe.test(scodec);
             var lang = cleanLanguageOnly(tr, 'Subtitle ' + (origIdx + 1));
-            mappedSubs.push({ origIdx: origIdx, name: lang.name, code: lang.code });
+            mappedSubs.push({ origIdx: origIdx, name: lang.name, code: lang.code, isBitmap: isBmp });
           });
 
           if (sList) {
@@ -11798,8 +11893,13 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
             offBtn.classList.add('active');
             offBtn.addEventListener('click', function (e) {
               e.stopPropagation();
+              var wasBurn = activeBurnSubIdx >= 0;
               activeSubTrack = null;
+              activeBurnSubIdx = -1;
               attachSyncedSubtitle(sc);
+              if (wasBurn && isHlsMode) {
+                loadHlsStream(sc, Math.max(0, activeAudioIdx), getLogicalTime(), startDirectMp4Fallback, false, -1);
+              }
               sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === offBtn); });
               subBtn.classList.remove('is-active');
               showHud('CC', 'Subtitles Off', null);
@@ -11812,8 +11912,21 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
               b.textContent = item.name;
               b.addEventListener('click', function (e) {
                 e.stopPropagation();
+                var prevBurn = activeBurnSubIdx;
                 activeSubTrack = item;
-                attachSyncedSubtitle(sc);
+                if (item.isBitmap) {
+                  activeBurnSubIdx = item.origIdx;
+                  attachSyncedSubtitle(sc);
+                  if (prevBurn !== item.origIdx) {
+                    loadHlsStream(sc, Math.max(0, activeAudioIdx), getLogicalTime(), startDirectMp4Fallback, false, item.origIdx);
+                  }
+                } else {
+                  activeBurnSubIdx = -1;
+                  if (prevBurn >= 0 && isHlsMode) {
+                    loadHlsStream(sc, Math.max(0, activeAudioIdx), getLogicalTime(), startDirectMp4Fallback, false, -1);
+                  }
+                  attachSyncedSubtitle(sc);
+                }
                 sList.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', x === b); });
                 subBtn.classList.add('is-active');
                 showHud('CC', item.name, null);

@@ -312,8 +312,8 @@ def _ordered_candidate_clients(
     if chat_id and chat_id > 0 and not storage_chat_id and bot_client is not None:
         # A private chat with this bot is best served by its own bot session/file_id.
         return [bot_client] + [c for c in live if c is not bot_client]
-    if chat_id and chat_id < 0:
-        # Public/private groups & channels: include all user sessions and helper bots.
+    if (storage_chat_id and storage_chat_id < 0) or (chat_id and chat_id < 0):
+        # Public/private groups & channels: prefer fast user session strings first, then helper bots & primary bot.
         users = [c for c in live if not getattr(c, "bot_token", None)]
         bots = [c for c in live if getattr(c, "bot_token", None)]
         return users + bots
@@ -1454,3 +1454,46 @@ async def prewarm_stream_head(
                 await _release_client(client)
             except Exception:
                 pass
+
+
+async def resolve_telegram_duration_fast(
+    clients: list[Client],
+    chat_id: int | None,
+    message_id: int | None,
+    file_id: str | None = None,
+    storage_chat_id: int | None = None,
+    storage_message_id: int | None = None,
+    bot_client: Client | None = None,
+) -> float:
+    """Fast direct Telegram metadata lookup using cached pool or fastest session string / bot."""
+    if not clients and bot_client is None:
+        return 0.0
+    chosen_c = None
+    try:
+        chosen_c, chosen_t, _ = await asyncio.wait_for(
+            _acquire_media_target(
+                clients=clients,
+                chat_id=chat_id,
+                message_id=message_id,
+                file_id=file_id,
+                storage_chat_id=storage_chat_id,
+                storage_message_id=storage_message_id,
+                bot_client=bot_client,
+            ),
+            timeout=4.0,
+        )
+        if not isinstance(chosen_t, str):
+            media = _extract_media_from_msg(chosen_t)
+            if media is not None:
+                dur = getattr(media, "duration", None)
+                if dur and float(dur) > 0.5:
+                    return float(dur)
+    except Exception:
+        pass
+    finally:
+        if chosen_c is not None:
+            try:
+                await _release_client(chosen_c)
+            except Exception:
+                pass
+    return 0.0
