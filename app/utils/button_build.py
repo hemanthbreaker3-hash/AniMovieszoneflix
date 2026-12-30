@@ -350,7 +350,7 @@ async def send_colored_message(
 
 
 def _pyrogram_md_to_html(text: str) -> str:
-    """Convert basic Pyrogram default markdown (**bold**, `code`) to Telegram HTML safely."""
+    """Convert basic cbgram default markdown (**bold**, `code`) to Telegram HTML safely."""
     escaped = html.escape(text or "")
     escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped, flags=re.S)
     escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)

@@ -302,7 +302,7 @@ def _is_media_message(msg) -> bool:
 
 
 async def _warm_chat_peer(client, chat_ref):
-    """Ensure chat_ref (private -100... or @username) is in cbgram/Pyrogram's peer cache."""
+    """Ensure chat_ref (private -100... or @username) is in cbgram's peer cache."""
     try:
         return await client.get_chat(chat_ref)
     except Exception as first_exc:
