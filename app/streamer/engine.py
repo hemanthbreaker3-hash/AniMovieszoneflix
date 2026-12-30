@@ -43,6 +43,7 @@ _HOT_CHUNK_TTL = 900.0
 _hot_chunk_cache: OrderedDict[tuple, tuple[bytes, float]] = OrderedDict()
 _hot_chunk_lock = asyncio.Lock()
 _hot_chunk_inflight: dict[tuple, asyncio.Future] = {}
+_BG_PREFETCH_SEM = asyncio.Semaphore(8)
 
 
 def _target_cache_key(target) -> str:

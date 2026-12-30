@@ -1,3 +1,4 @@
+import hashlib
 from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -1761,8 +1762,8 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, of
     import shutil
     from app.streamer.security import cdn_headers, verify_stream_token, is_signing_required
 
-    _eff_exp = _token_exp or request.query_params.get("exp") or ""
-    _eff_sig = _token_sig or request.query_params.get("sig") or ""
+    _eff_exp = request.query_params.get("exp") or ""
+    _eff_sig = request.query_params.get("sig") or ""
     if is_signing_required():
         if not verify_stream_token(short_code, _eff_exp, _eff_sig):
             raise HTTPException(status_code=403, detail="Invalid or expired stream token")
@@ -2013,8 +2014,8 @@ async def api_hls_playlist(
     from app.streamer.probe import probe_tracks_from_url
     from app.streamer.security import verify_stream_token, is_signing_required
 
-    _eff_exp = _token_exp or request.query_params.get("exp") or ""
-    _eff_sig = _token_sig or request.query_params.get("sig") or ""
+    _eff_exp = request.query_params.get("exp") or ""
+    _eff_sig = request.query_params.get("sig") or ""
     if is_signing_required():
         if not verify_stream_token(short_code, _eff_exp, _eff_sig):
             raise HTTPException(status_code=403, detail="Invalid or expired stream token")
