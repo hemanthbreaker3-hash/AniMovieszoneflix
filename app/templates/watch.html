@@ -10746,6 +10746,9 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
   #mainCustomPlayerWrap .mp-seek-range{position:relative;z-index:2}
   #mainCustomPlayerWrap .mp-btn.mp-skip-btn{font-size:11px;font-weight:700;padding:0 6px;gap:2px}
   #mainCustomPlayerWrap #mpSpeedBtn{font-size:11.5px;font-weight:700;min-width:34px;padding:0 7px}
+  #mainCustomPlayerWrap video::cue { background: rgba(0,0,0,.72); color: #fff; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.95); line-height: 1.35; }
+  .is-smart-tv #mainCustomPlayerWrap button:focus, .is-smart-tv #mainCustomPlayerWrap button:focus-visible, .is-smart-tv #mainCustomPlayerWrap input:focus { outline: 3px solid #f59e0b !important; outline-offset: 2px; border-radius: 8px; }
+  .is-smart-tv #mainCustomPlayerWrap video::cue { font-size: 1.25em; }
 </style>
 <script id="dualPlayerModeScript">
 (function initDualPlayerEngine() {
@@ -11038,8 +11041,12 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
 
       if (window.Hls && window.Hls.isSupported()) {
         isHlsMode = true;
-        var isMobileOrTv = /Android|iPhone|iPad|iPod|Mobile|TV|Tizen|Web0S/i.test(navigator.userAgent || '');
-        var fullBufCap = isMobileOrTv ? 240 : 1800;
+        var _uaStr = navigator.userAgent || '';
+        var isSmartTv = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|NetCast|BRAVIA|AFT[A-Z0-9]|MIBOX|SHIELD|GoogleTV|Android TV|AppleTV|Roku|VIDAA|Hisense|PlayStation|Xbox|CrKey|Viera|Aquos|Philips|TV/i.test(_uaStr);
+        var isMobile = !isSmartTv && /Android|iPhone|iPad|iPod|Mobile/i.test(_uaStr);
+        var isMobileOrTv = isSmartTv || isMobile;
+        var fullBufCap = isSmartTv ? 180 : (isMobile ? 240 : 1800);
+        if (isSmartTv) { try { document.documentElement.classList.add('is-smart-tv'); } catch (_) {} }
         var hls = new window.Hls({
           startPosition: startAt,
           startFragPrefetch: true,
@@ -11053,8 +11060,8 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
           // Stage 1: OTT Fast Start (2-10s buffer for instant 1-2s first frame)
           maxBufferLength: 10,
           maxMaxBufferLength: fullBufCap,
-          maxBufferSize: isMobileOrTv ? (96 * 1000 * 1000) : (260 * 1000 * 1000),
-          backBufferLength: isMobileOrTv ? 30 : 90,
+          maxBufferSize: isSmartTv ? (64 * 1000 * 1000) : (isMobile ? (96 * 1000 * 1000) : (260 * 1000 * 1000)),
+          backBufferLength: isSmartTv ? 20 : (isMobile ? 30 : 90),
           maxBufferHole: 0.5,
           maxStarvationDelay: 2,
           maxLoadingDelay: 2,
@@ -11176,6 +11183,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         vid.querySelectorAll('track').forEach(function (t) { t.remove(); });
         Array.from(vid.textTracks || []).forEach(function (t) { t.mode = 'disabled'; });
         if (!activeSubTrack || activeSubTrack.isBitmap || !sc) return;
+        try { if (vid.getAttribute('crossorigin') !== 'anonymous') vid.setAttribute('crossorigin', 'anonymous'); } catch (_) {}
         var trEl = document.createElement('track');
         trEl.kind = 'subtitles';
         trEl.label = activeSubTrack.name;
@@ -11503,9 +11511,9 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
       var step = (typeof getAppPrefs === 'function' ? getAppPrefs().skipSec : 10) || 10;
       if (e.key === 'Escape') { closeMenus(null); return; }
       if (wrap.classList.contains('mp-locked')) return;
-      if (e.key === 'ArrowLeft' || k === 'j') { e.preventDefault(); doSeek(getLogicalTime() - step); }
-      else if (e.key === 'ArrowRight' || k === 'l') { e.preventDefault(); doSeek(getLogicalTime() + step); }
-      else if (e.key === ' ' || k === 'k' || e.key === 'MediaPlayPause') { e.preventDefault(); togglePlay(); }
+      if (e.key === 'ArrowLeft' || k === 'j' || e.key === 'MediaRewind') { e.preventDefault(); doSeek(getLogicalTime() - step); }
+      else if (e.key === 'ArrowRight' || k === 'l' || e.key === 'MediaFastForward') { e.preventDefault(); doSeek(getLogicalTime() + step); }
+      else if (e.key === ' ' || k === 'k' || e.key === 'MediaPlayPause' || e.key === 'MediaPlay' || e.key === 'MediaPause') { e.preventDefault(); togglePlay(); }
       else if (k === 'm') { e.preventDefault(); vid.muted = !vid.muted; syncMuteUI(); }
       else if (k === 'f') { e.preventDefault(); toggleFullscreenSafe(); }
       else if (k === 'p') { e.preventDefault(); if (pipBtn) pipBtn.click(); }
@@ -12376,7 +12384,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
           var sList = document.getElementById('mpSubList');
           var sTracks = info.subtitle_tracks || [];
           // Support ALL subtitle types: text (SRT/ASS/VTT/mov_text -> instant WebVTT) AND bitmap (PGS/VobSub/DVB -> HLS burn-in!)
-          var bitmapRe = /^(hdmv_pgs_subtitle|pgssub|dvd_subtitle|vobsub|dvb_subtitle|xsub)$/i;
+          var bitmapRe = /^(hdmv_pgs_subtitle|pgssub|dvd_subtitle|vobsub|dvb_subtitle|dvbsub|xsub|hdmv_text_subtitle)$/i;
           var mappedSubs = [];
           sTracks.forEach(function (tr, origIdx) {
             var scodec = String((tr && (tr.codec_name || tr.codec)) || '').toLowerCase();
