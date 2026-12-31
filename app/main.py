@@ -555,10 +555,18 @@ async def watch_page(request: Request, short_code: str):
         _own_sc = _ext_sc(ext_url)
         if _own_sc:
             return await watch_page(request, _own_sc)
-        # Normalize Pixeldrain share URLs (/u/<id>) to direct download URLs
+        # Normalize common share/download URLs (Pixeldrain, Dropbox, Google Drive) to direct streamable URLs
         _pd_m = re.match(r"^https?://(?:www\.)?pixeldrain\.com/u/([A-Za-z0-9_-]+)", ext_url, re.I)
         if _pd_m:
             ext_url = f"https://pixeldrain.com/api/file/{_pd_m.group(1)}?download"
+        _gd_m = re.search(r"^https?://drive\.google\.com/(?:file/d/|open\?id=)([A-Za-z0-9_-]{10,})", ext_url, re.I)
+        if _gd_m:
+            ext_url = f"https://drive.usercontent.google.com/download?id={_gd_m.group(1)}&export=download&confirm=t"
+        if re.match(r"^https?://(?:www\.)?dropbox\.com/", ext_url, re.I):
+            if "dl=0" in ext_url:
+                ext_url = ext_url.replace("dl=0", "dl=1")
+            elif "dl=1" not in ext_url:
+                ext_url = ext_url + ("&dl=1" if "?" in ext_url else "?dl=1")
         # Resolve GoFile share URLs (/d/<id>) to live direct video URL + metadata
         _gf_share = None
         _gf_meta = None
@@ -578,15 +586,41 @@ async def watch_page(request: Request, short_code: str):
         ext_code = "ext_" + _hl.sha1((_gf_share or ext_url).encode("utf-8")).hexdigest()[:12]
         path_name = _uq(_up(ext_url).path.rstrip("/").split("/")[-1]) or "video.mp4"
         req_name = (request.query_params.get("name") or "").strip()
+        _resolved_name = req_name or (_gf_meta.get("name") if isinstance(_gf_meta, dict) and _gf_meta.get("name") else path_name)
+        _resolved_size = int(_gf_meta.get("size") or 0) if isinstance(_gf_meta, dict) else 0
+        # Fast non-blocking HEAD/Range probe for direct external download links when size or filename is unknown
+        if _resolved_size == 0 and not _gf_share:
+            try:
+                import httpx as _ext_httpx
+                async with _ext_httpx.AsyncClient(follow_redirects=True, timeout=_ext_httpx.Timeout(3.5)) as _hc:
+                    _hr = await _hc.head(ext_url, headers={"User-Agent": "Mozilla/5.0"})
+                    if _hr.status_code >= 400 or not _hr.headers.get("content-length"):
+                        _hr = await _hc.get(ext_url, headers={"User-Agent": "Mozilla/5.0", "Range": "bytes=0-0"})
+                    _cr = _hr.headers.get("content-range") or ""
+                    _cl = _hr.headers.get("content-length") or ""
+                    if "/" in _cr and _cr.rsplit("/", 1)[-1].isdigit():
+                        _resolved_size = int(_cr.rsplit("/", 1)[-1])
+                    elif _cl.isdigit() and int(_cl) > 1:
+                        _resolved_size = int(_cl)
+                    _cd = _hr.headers.get("content-disposition") or ""
+                    if not req_name and _cd:
+                        _fn_m = re.search(r'''filename\*?=(?:UTF-8''|"?)([^";\r\n]+)''', _cd, re.I)
+                        if _fn_m:
+                            _cand_fn = _uq(_fn_m.group(1).strip().strip('"'))
+                            if _cand_fn:
+                                _resolved_name = _cand_fn
+            except Exception:
+                pass
+        _src_type = "gofile" if _gf_share else "external"
         file_data = await files_col.find_one({"short_code": ext_code})
         if not file_data:
             file_data = {
                 "short_code": ext_code,
-                "filename": req_name or (_gf_meta.get("name") if isinstance(_gf_meta, dict) and _gf_meta.get("name") else path_name),
+                "filename": _resolved_name,
                 "mime_type": "video/mp4",
-                "file_size": int(_gf_meta.get("size") or 0) if isinstance(_gf_meta, dict) else 0,
+                "file_size": _resolved_size,
                 "external_url": ext_url,
-                "source_type": "gofile" if _gf_share else "external",
+                "source_type": _src_type,
                 "gofile_share_url": _gf_share or "",
                 "access_count": 0,
             }
@@ -594,9 +628,9 @@ async def watch_page(request: Request, short_code: str):
                 await files_col.insert_one({
                     "file_id": ext_code,
                     "file_unique_id": ext_code,
-                    "filename": file_data["filename"],
+                    "filename": _resolved_name,
                     "mime_type": "video/mp4",
-                    "file_size": 0,
+                    "file_size": _resolved_size,
                     "uploader_id": 0,
                     "created_at": datetime.utcnow(),
                     "expiry_time": None,
@@ -605,9 +639,33 @@ async def watch_page(request: Request, short_code: str):
                     "chat_id": 0,
                     "message_id": 0,
                     "external_url": ext_url,
+                    "source_type": _src_type,
+                    "gofile_share_url": _gf_share or "",
                 })
             except Exception:
                 pass
+        else:
+            # Refresh external_url / filename / file_size if a fresher download link or GoFile direct token was resolved
+            _upd = {}
+            if ext_url and file_data.get("external_url") != ext_url:
+                _upd["external_url"] = ext_url
+                file_data["external_url"] = ext_url
+            if _resolved_size > 0 and not int(file_data.get("file_size") or 0):
+                _upd["file_size"] = _resolved_size
+                file_data["file_size"] = _resolved_size
+            if req_name and file_data.get("filename") != req_name:
+                _upd["filename"] = req_name
+                file_data["filename"] = req_name
+            if _gf_share and not file_data.get("gofile_share_url"):
+                _upd["gofile_share_url"] = _gf_share
+                _upd["source_type"] = "gofile"
+                file_data["gofile_share_url"] = _gf_share
+                file_data["source_type"] = "gofile"
+            if _upd:
+                try:
+                    await files_col.update_one({"short_code": ext_code}, {"$set": _upd})
+                except Exception:
+                    pass
         short_code = ext_code
     elif short_code.startswith("mix_"):
         mix_doc = await db.mixbatches.find_one({"_id": short_code})
