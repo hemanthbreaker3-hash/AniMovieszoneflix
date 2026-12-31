@@ -837,8 +837,16 @@ class SessionManager:
             return {"ok": False, "error": str(exc)}
 
     def get_all_clients(self) -> List[Client]:
+        """Return all connected Telegram clients (panel user session + SESSIONS user strings + helper bots + proxy workers + primary bot)."""
         result: List[Client] = []
-        for client in ([self.panel_user_client] if self.panel_user_client is not None else []) + [*self.clients, *self.helper_bots.values(), self.bot_client]:
+        ordered = (
+            ([self.panel_user_client] if self.panel_user_client is not None else [])
+            + list(self.clients)
+            + list(self.helper_bots.values())
+            + list(self.proxy_workers)
+            + ([self.bot_client] if self.bot_client is not None else [])
+        )
+        for client in ordered:
             if client is not None and getattr(client, "is_connected", False) and all(client is not x for x in result):
                 result.append(client)
         return result
