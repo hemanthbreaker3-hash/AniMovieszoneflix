@@ -11051,10 +11051,16 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         if (dur > 0) updateSeekFill(Math.min(100, (cur / dur) * 100));
       }
     });
-    // Smart micro-stall auto-unstick (never freezes on tiny container timestamp gaps)
+    // OTT 2-Stage Stall Watchdog (Stage 1: 1.8s micro-hole nudge; Stage 2: 5.2s soft HLS reload without losing fullscreen/subs)
     var stallTimer = null;
-    vid.addEventListener('waiting', function () {
+    var hardStallTimer = null;
+    var softReloadCount = 0;
+    function clearStallTimers() {
       clearTimeout(stallTimer);
+      clearTimeout(hardStallTimer);
+    }
+    vid.addEventListener('waiting', function () {
+      clearStallTimers();
       stallTimer = setTimeout(function () {
         if (vid.paused || vid.ended) return;
         try {
@@ -11062,7 +11068,7 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
             var cur = vid.currentTime || 0;
             for (var bi = 0; bi < vid.buffered.length; bi++) {
               if (vid.buffered.start(bi) > cur && vid.buffered.start(bi) - cur < 3.5) {
-                vid.currentTime = vid.buffered.start(bi) + 0.05;
+                vid.currentTime = vid.buffered.start(bi) + 0.06;
                 vid.play().catch(function () {});
                 return;
               }
@@ -11071,8 +11077,21 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
           vid.play().catch(function () {});
         } catch (_) {}
       }, 1800);
+      hardStallTimer = setTimeout(function () {
+        if (vid.paused || vid.ended) return;
+        if (isHlsMode && hlsInst && softReloadCount < 4) {
+          softReloadCount++;
+          try {
+            var posNow = getLogicalTime();
+            hlsInst.startLoad(posNow > 0 ? posNow : -1);
+            vid.play().catch(function () {});
+            if (typeof showHud === 'function') showHud('↻', 'Buffering recovery…', null);
+          } catch (_) {}
+        }
+      }, 5200);
     });
-    vid.addEventListener('playing', function () { clearTimeout(stallTimer); });
+    vid.addEventListener('playing', function () { clearStallTimers(); softReloadCount = 0; });
+    vid.addEventListener('pause', clearStallTimers);
     function syncPlayUI() {
       var paused = vid.paused;
       var icon = paused
@@ -11117,10 +11136,26 @@ document.getElementById('tvModal')?.addEventListener('click', (e) => {
         if (typeof triggerTrackLoad === 'function') triggerTrackLoad();
       }
 
-      // Fast-path 1: HLS mode OR Native HTTP 206 Range stream (instant full-timeline seek on ALL audio & subtitle tracks!)
+      // Fast-path 1: HLS mode OR Native HTTP 206 Range stream (instant in-buffer seek, 110ms debounced cold seek to avoid wasted VPS batches)
       if ((isHlsMode || (activeAudioIdx < 0 && seekBaseOffset === 0)) && isFinite(vid.duration) && vid.duration > 0) {
         clearTimeout(remuxSeekDebounce);
-        try { vid.currentTime = targetSec; } catch (_) {}
+        var _inBuf = false;
+        try {
+          if (vid.buffered && vid.buffered.length > 0) {
+            for (var _bi = 0; _bi < vid.buffered.length; _bi++) {
+              if (targetSec >= vid.buffered.start(_bi) && targetSec <= vid.buffered.end(_bi) - 0.15) {
+                _inBuf = true; break;
+              }
+            }
+          }
+        } catch (_) {}
+        if (_inBuf) {
+          try { vid.currentTime = targetSec; } catch (_) {}
+        } else {
+          remuxSeekDebounce = setTimeout(function () {
+            try { vid.currentTime = targetSec; } catch (_) {}
+          }, 110);
+        }
         return;
       }
 
