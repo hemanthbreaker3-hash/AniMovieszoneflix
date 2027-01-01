@@ -138,17 +138,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .ott-sub { font-size: 11.5px; color: rgba(255, 255, 255, 0.72); margin-top: 2px; }
-  .ott-hls-badge {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 10px; border-radius: 999px;
-    font-size: 11px; font-weight: 800; letter-spacing: .04em;
-    background: rgba(255, 122, 0, 0.16);
-    border: 1px solid rgba(255, 122, 0, 0.42);
-    color: #ffb26b;
-    flex-shrink: 0;
-  }
-
-  /* Center Playback Cluster */
+/* Center Playback Cluster */
   .ott-center-cluster {
     position: absolute;
     top: 50%; left: 50%;
@@ -427,7 +417,7 @@
   .ott-set-sel option { background: #11151d; color: #fff; }
 
   /* Below-Player Layout & Cards */
-  .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; margin-top: 14px; align-items: start; }
+  .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 14px; align-items: start; }
   @media (max-width: 960px) { .watch-grid { grid-template-columns: 1fr; } }
   .ott-below-bar {
     background: rgba(15, 19, 28, 0.9);
@@ -615,6 +605,21 @@
   }
   .ott-ripple.show{opacity:1}
 
+
+  /* Mobile control bar & touch-scrollable menus */
+  .ott-pop{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  #ottAudioLbl,#ottSubLbl{display:inline-block;max-width:66px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+  @media (max-width: 640px){
+    .ott-ctrl-row{gap:4px}
+    .ott-ctrl-left,.ott-ctrl-right{gap:4px}
+    .ott-btn{height:30px;padding:0 7px;font-size:11px;gap:3px}
+    .ott-btn-icon{width:30px;padding:0}
+    .ott-time{font-size:10.5px;margin:0 2px}
+    #ottAudioLbl,#ottSubLbl{max-width:46px}
+    .ott-pop{bottom:58px;max-height:68%}
+  }
+
+  .ott-ghud-fill.is-boost{background:linear-gradient(90deg,#ff7a00,#ef4444)}
 </style>
 {% endblock %}
 
@@ -665,7 +670,6 @@
           <div class="ott-sub">{{ (file.file_size / (1024*1024))|round(2) }} MB · {{ _cur_btn_name }}</div>
         </div>
       </div>
-      <span class="ott-hls-badge">HLS</span>
     </div>
 
     <div class="ott-center-cluster" id="ottCenterCluster">
@@ -690,7 +694,7 @@
         <div class="ott-ctrl-left">
           <button type="button" class="ott-btn ott-btn-icon" id="ottPlayBtn" title="Play / Pause" aria-label="Play / Pause">▶</button>
           <button type="button" class="ott-btn ott-btn-icon" id="ottMuteBtn" title="Mute / Unmute" aria-label="Mute">🔊</button>
-          <input type="range" class="ott-vol-range" id="ottVolRange" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+          <input type="range" class="ott-vol-range" id="ottVolRange" min="0" max="3" step="0.05" value="1" aria-label="Volume">
           <span class="ott-time" id="ottTimeDisp">00:00 / 00:00</span>
         </div>
         <div class="ott-ctrl-right">
@@ -756,13 +760,11 @@
         {% endif %}
         <button type="button" class="btn btn-tv-pair" id="tvPairBtn">📺 Pair Smart TV</button>
         <button type="button" class="btn" id="copyWatchLinkBtn">Copy Watch Link</button>
-        <button type="button" class="btn" id="copyHlsUrlBtn">Copy HLS URL</button>
       </div>
       {% if player_settings.external_players_enabled is not defined or player_settings.external_players_enabled %}
       <div class="ext-players-box" id="extPlayersBox">
         <div class="ext-players-head">
           <span class="ext-players-title">📱 Open in External Player</span>
-          <span class="ext-players-badge">Our HLS Stream</span>
         </div>
         <div class="ext-players-grid" id="extPlayersGrid">
           <a class="ext-btn ext-btn-vlc" id="extVlcBtn" href="#">🎬 VLC</a>
@@ -780,16 +782,7 @@
     </div>
   </div>
 
-  <aside class="watch-side">
-    <div class="watch-side-card" style="margin-top:14px">
-      <h3 style="margin:0 0 10px;font-size:15px;font-weight:800;color:#fff">Stream Info</h3>
-      <div style="font-size:12.5px;color:#94a3b8;line-height:1.6">
-        <div><strong>Engine:</strong> Built-In OTT HLS</div>
-        <div><strong>Multi-Audio:</strong> Native HLS Renditions</div>
-        <div><strong>Subtitles:</strong> Native HLS WebVTT</div>
-      </div>
-    </div>
-  </aside>
+
 </div>
 
 <div id="tvModal" class="tv-modal" aria-hidden="true">
@@ -1275,6 +1268,8 @@
         applyPrefsToPlayer(false);
       });
       hls.on(window.Hls.Events.SUBTITLE_TRACK_SWITCH, () => renderSubMenu());
+      hls.on(window.Hls.Events.SUBTITLE_TRACK_LOADED, () => renderSubMenu());
+      hls.on(window.Hls.Events.LEVEL_LOADED, () => { renderAudioMenu(); renderSubMenu(); });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (!data || !data.fatal) return;
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
@@ -1295,9 +1290,17 @@
         if (!prefsApplied) { prefsApplied = true; applyPrefsToPlayer(false); }
         safeAutoPlay();
       }, { once: true });
+      if (video.audioTracks && video.audioTracks.addEventListener) {
+        video.audioTracks.addEventListener('addtrack', renderAudioMenu);
+        video.audioTracks.addEventListener('change', renderAudioMenu);
+      }
+      if (video.textTracks && video.textTracks.addEventListener) {
+        video.textTracks.addEventListener('addtrack', renderSubMenu);
+        video.textTracks.addEventListener('change', renderSubMenu);
+      }
     } else {
       bufEl.classList.remove('on');
-      showToast('HLS playback is not supported in this browser');
+      showToast('Playback is not supported in this browser');
     }
   }
 
@@ -1344,14 +1347,77 @@
   centerPlayBtn.onclick = (e) => { e.stopPropagation(); togglePlay(); };
   back10Btn.onclick = (e) => { e.stopPropagation(); video.currentTime = Math.max(0, video.currentTime - readPrefs().skipSec); pokeControls(); };
   fwd10Btn.onclick = (e) => { e.stopPropagation(); video.currentTime = Math.min(getDurationSafe() || (video.currentTime + 10), video.currentTime + readPrefs().skipSec); pokeControls(); };
-  unmutePill.onclick = (e) => { e.stopPropagation(); video.muted = false; video.volume = 1; unmutePill.classList.remove('open'); syncPlayUI(); };
-  muteBtn.onclick = (e) => { e.stopPropagation(); video.muted = !video.muted; volRange.value = video.muted ? 0 : video.volume; syncPlayUI(); };
-  volRange.oninput = (e) => { e.stopPropagation(); video.volume = Number(volRange.value); video.muted = video.volume === 0; syncPlayUI(); };
+
+  /* === 0%-300% True Volume Amplification (Web Audio GainNode) === */
+  let masterVol = 1.0; // 0.0 to 3.0 (0% to 300%)
+  let audioCtx = null;
+  let gainNode = null;
+  function ensureAudioBoost() {
+    if (gainNode) {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return true;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      audioCtx = new AC();
+      const src = audioCtx.createMediaElementSource(video);
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = 1.0;
+      src.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  function setMasterVolume(val) {
+    masterVol = Math.max(0, Math.min(3.0, Number(val) || 0));
+    if (masterVol <= 0.01) {
+      video.muted = true;
+      video.volume = 0;
+      if (gainNode) gainNode.gain.value = 1.0;
+    } else if (masterVol <= 1.0) {
+      video.muted = false;
+      video.volume = masterVol;
+      if (gainNode) gainNode.gain.value = 1.0;
+    } else {
+      video.muted = false;
+      video.volume = 1.0;
+      if (ensureAudioBoost() && gainNode) {
+        gainNode.gain.value = masterVol;
+      } else {
+        masterVol = 1.0;
+      }
+    }
+    if (!video.muted) unmutePill.classList.remove('open');
+    if (volRange) volRange.value = video.muted ? 0 : masterVol;
+    syncPlayUI();
+  }
+
+  unmutePill.onclick = (e) => { e.stopPropagation(); setMasterVolume(Math.max(1.0, masterVol)); showVolumeHud(); };
+  muteBtn.onclick = (e) => { e.stopPropagation(); if (video.muted || masterVol <= 0.01) setMasterVolume(masterVol > 0.05 ? masterVol : 1.0); else { video.muted = true; volRange.value = 0; syncPlayUI(); } showVolumeHud(); };
+  volRange.oninput = (e) => { e.stopPropagation(); setMasterVolume(Number(volRange.value)); showVolumeHud(); };
   lockBtn.onclick = (e) => { e.stopPropagation(); isLocked = !isLocked; stage.classList.toggle('is-locked', isLocked); if (!isLocked) pokeControls(); };
 
-  audioBtn.onclick = (e) => { e.stopPropagation(); const o = !audioPop.classList.contains('open'); closeAllPops(o ? audioPop : null); if (o) { renderAudioMenu(); audioPop.classList.add('open'); } };
-  subBtn.onclick = (e) => { e.stopPropagation(); const o = !subPop.classList.contains('open'); closeAllPops(o ? subPop : null); if (o) { renderSubMenu(); subPop.classList.add('open'); } };
-  settingsBtn.onclick = (e) => { e.stopPropagation(); const o = !settingsPop.classList.contains('open'); closeAllPops(o ? settingsPop : null); if (o) { renderSettingsPop(); settingsPop.classList.add('open'); } };
+
+  // Allow smooth touch scrolling inside menus without triggering player swipe gestures
+  [audioPop, subPop, settingsPop, switchPop].forEach((pop) => {
+    if (!pop) return;
+    pop.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    pop.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
+    pop.addEventListener('touchend', (e) => e.stopPropagation(), { passive: true });
+  });
+  if (pipBtn && !document.pictureInPictureEnabled) {
+    pipBtn.style.display = 'none';
+  }
+
+  audioBtn.onclick = (e) => { e.stopPropagation(); const o = !audioPop.classList.contains('open'); closeAllPops(o ? audioPop : null); if (o) { renderAudioMenu(); audioPop.classList.add('open'); } pokeControls(); };
+  subBtn.onclick = (e) => { e.stopPropagation(); const o = !subPop.classList.contains('open'); closeAllPops(o ? subPop : null); if (o) { renderSubMenu(); subPop.classList.add('open'); } pokeControls(); };
+  settingsBtn.onclick = (e) => { e.stopPropagation(); const o = !settingsPop.classList.contains('open'); closeAllPops(o ? settingsPop : null); if (o) { renderSettingsPop(); settingsPop.classList.add('open'); } pokeControls(); };
 
   pipBtn.onclick = async (e) => {
     e.stopPropagation();
@@ -1451,17 +1517,12 @@
       triggerSeekRipple(false, d); pokeControls();
     } else if (k === 'arrowup') {
       e.preventDefault();
-      video.muted = false;
-      video.volume = Math.min(1, Number((video.volume + 0.1).toFixed(2)));
-      volRange.value = video.volume;
-      unmutePill.classList.remove('open');
-      syncPlayUI(); showVolumeHud();
+      setMasterVolume(Math.min(3.0, Number(((video.muted ? 0 : masterVol) + 0.15).toFixed(2))));
+      showVolumeHud();
     } else if (k === 'arrowdown') {
       e.preventDefault();
-      video.volume = Math.max(0, Number((video.volume - 0.1).toFixed(2)));
-      video.muted = video.volume <= 0.01;
-      volRange.value = video.muted ? 0 : video.volume;
-      syncPlayUI(); showVolumeHud();
+      setMasterVolume(Math.max(0, Number(((video.muted ? 0 : masterVol) - 0.15).toFixed(2))));
+      showVolumeHud();
     } else if (k === 'm') {
       video.muted = !video.muted;
       volRange.value = video.muted ? 0 : video.volume;
@@ -1581,9 +1642,7 @@
 
   // Copy Watch Link / Copy HLS URL
   const copyWatchBtn = document.getElementById('copyWatchLinkBtn');
-  const copyHlsBtn = document.getElementById('copyHlsUrlBtn');
-  if (copyWatchBtn) copyWatchBtn.onclick = () => { navigator.clipboard?.writeText(window.location.href).then(() => showToast('Watch link copied')); };
-  if (copyHlsBtn) copyHlsBtn.onclick = () => { navigator.clipboard?.writeText(HLS_MASTER_URL).then(() => showToast('HLS URL copied')); };
+if (copyWatchBtn) copyWatchBtn.onclick = () => { navigator.clipboard?.writeText(window.location.href).then(() => showToast('Watch link copied')); };
 
   // Smart TV Pairing Modal
   const tvModal = document.getElementById('tvModal');
@@ -1686,9 +1745,10 @@
   }
 
   function showVolumeHud() {
-    const volPct = video.muted ? 0 : Math.round(video.volume * 100);
+    const volPct = video.muted ? 0 : Math.round(masterVol * 100);
     const ic = volPct === 0 ? '🔇' : (volPct < 45 ? '🔉' : '🔊');
-    showGestureHud('right', ic, volPct, 'Volume ' + volPct + '%', true);
+    if (gHudFill) gHudFill.classList.toggle('is-boost', volPct > 100);
+    showGestureHud('right', ic, Math.min(100, Math.round((volPct / 300) * 100)), 'Volume ' + volPct + '%', true);
   }
 
   let touchState = null;
@@ -1730,7 +1790,7 @@
       x0: t.clientX, y0: t.clientY,
       rectW: Math.max(1, rect.width), rectH: Math.max(1, rect.height),
       side: side, mode: null,
-      startVol: video.muted ? 0 : video.volume,
+      startVol: video.muted ? 0 : masterVol,
       startBright: curBrightness,
       startTime: Number(video.currentTime || 0),
       targetTime: Number(video.currentTime || 0)
@@ -1791,15 +1851,12 @@
       const delta = (-dy / (touchState.rectH * 0.65)) * 1.35;
       applyBrightness(touchState.startBright + delta);
       const pct = Math.round(((curBrightness - 0.15) / 1.35) * 100);
+      if (gHudFill) gHudFill.classList.remove('is-boost');
       showGestureHud('left', '☀', pct, 'Brightness ' + Math.round(curBrightness * 100) + '%', true);
     } else if (touchState.mode === 'volume') {
-      const delta = -dy / (touchState.rectH * 0.65);
-      const nextVol = Math.max(0, Math.min(1, touchState.startVol + delta));
-      video.volume = nextVol;
-      video.muted = nextVol <= 0.01;
-      if (!video.muted) unmutePill.classList.remove('open');
-      volRange.value = video.muted ? 0 : video.volume;
-      syncPlayUI();
+      const delta = (-dy / (touchState.rectH * 0.65)) * 3.0;
+      const nextVol = Math.max(0, Math.min(3.0, touchState.startVol + delta));
+      setMasterVolume(nextVol);
       showVolumeHud();
     } else if (touchState.mode === 'scrub') {
       const dur = getDurationSafe();
@@ -1901,7 +1958,7 @@
       if (!el) return;
       el.setAttribute('href', href);
       el.addEventListener('click', () => {
-        showToast('Opening HLS stream in ' + label + '...');
+        showToast('Opening in ' + label + '...');
       });
     };
 
