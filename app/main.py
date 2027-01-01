@@ -104,6 +104,11 @@ async def lifespan(app: FastAPI):
                         await cleanup_streamer_caches()
                     except Exception:
                         pass
+                    try:
+                        from app.streamer.hls import cleanup_hls_cache
+                        cleanup_hls_cache()
+                    except Exception:
+                        pass
                     # Prune /tmp/hitler_sub_cache (remove >24h old or keep max 200 newest)
                     _sub_dir = "/tmp/hitler_sub_cache"
                     if os.path.isdir(_sub_dir):
@@ -893,7 +898,7 @@ async def watch_page(request: Request, short_code: str):
 
     fs_user = (player_settings.get("filestore_bot_username") or "").strip().lstrip("@")
 
-    # Instant-play prewarm: fetch first 6 MiB + last 2 MiB into RAM while browser downloads watch.html & movi-player JS
+    # Instant-play prewarm: fetch first 6 MiB + last 2 MiB into RAM while browser downloads watch.html & built-in HLS player JS
     try:
         if file_data and player_settings.get("streaming_enabled", True) and player_settings.get("built_in_player_enabled", True):
             _pw_sc = str(file_data.get("short_code") or short_code)
@@ -938,6 +943,11 @@ async def watch_page(request: Request, short_code: str):
             "is_external_media": bool(file_data.get("external_url") and not (file_data.get("chat_id") or file_data.get("storage_chat_id"))),
             "external_direct_fallback": (str(file_data.get("external_url") or "") if (file_data.get("external_url") and file_data.get("source_type") != "gofile") else ""),
             "tracks_info": (file_data.get("tracks_info") if isinstance(file_data.get("tracks_info"), dict) else {}),
+            "hls_token_qs": (
+                (lambda _sec: (lambda _t: f"?exp={_t[0]}&sig={_t[1]}")(_sec.sign_stream_token(str(file_data.get("short_code") or short_code))) if _sec.is_signing_required() else "")(
+                    __import__("app.streamer.security", fromlist=["is_signing_required", "sign_stream_token"])
+                )
+            ),
         },
     )
 
@@ -1455,6 +1465,10 @@ async def get_tracks(short_code: str, request: Request):
         if _probed and not _probed.get("error"):
             _probed["external"] = True
             _dur_p = float(_probed.get("duration") or 0.0)
+            file_data["tracks_info"] = _probed
+            if _dur_p > 0.5:
+                file_data["duration"] = _dur_p
+            _FILE_META_CACHE[short_code] = (file_data, time.monotonic())
             try:
                 await files_col.update_one(
                     {"short_code": short_code},
@@ -1779,9 +1793,12 @@ def _fmt_vtt_ts(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
 
 
+_SUB_BG_INFLIGHT: set[str] = set()
+
+
 def _shift_vtt_timestamps(vtt_text: str, offset_sec: float) -> str:
-    """Shift WebVTT cue timestamps backward by offset_sec so subtitles stay lip-synced on seek/audio-switch."""
-    if offset_sec <= 0.05:
+    """Shift WebVTT cue timestamps by -offset_sec (positive shifts backward, negative shifts forward)."""
+    if abs(offset_sec) <= 0.05:
         return vtt_text
     lines = vtt_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out = ["WEBVTT", ""]
@@ -1810,7 +1827,7 @@ def _shift_vtt_timestamps(vtt_text: str, offset_sec: float) -> str:
         while i < n and lines[i].strip() != "":
             cue_body.append(lines[i])
             i += 1
-        if t2 <= offset_sec:
+        if offset_sec > 0 and t2 <= offset_sec:
             continue
         nt1 = max(0.0, t1 - offset_sec)
         nt2 = max(nt1 + 0.05, t2 - offset_sec)
@@ -1820,9 +1837,58 @@ def _shift_vtt_timestamps(vtt_text: str, offset_sec: float) -> str:
     return "\n".join(out)
 
 
+async def _bg_build_full_sub_cache(sub_urls: list[str], track_idx: int, cache_path: str, safe_key: str) -> None:
+    """Build and cache the full WebVTT track in the background so future loads/seeks are instant."""
+    if safe_key in _SUB_BG_INFLIGHT or (os.path.exists(cache_path) and os.path.getsize(cache_path) > 10):
+        return
+    _SUB_BG_INFLIGHT.add(safe_key)
+    proc = None
+    try:
+        async with _SUB_SEM:
+            if os.path.exists(cache_path) and os.path.getsize(cache_path) > 10:
+                return
+            for _cand_url in sub_urls:
+                cmd = [
+                    "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1",
+                    "-user_agent", "Mozilla/5.0",
+                    "-probesize", "10000000", "-analyzeduration", "6000000",
+                    "-seekable", "1", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
+                    "-i", _cand_url,
+                    "-vn", "-an", "-dn",
+                    "-map", f"0:s:{track_idx}",
+                    "-c:s", "webvtt",
+                    "-f", "webvtt",
+                    "pipe:1",
+                ]
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=240.0)
+                if proc.returncode == 0 and stdout:
+                    vtt_text = stdout.decode("utf-8", errors="replace")
+                    if "WEBVTT" not in vtt_text[:32]:
+                        vtt_text = "WEBVTT\n\n" + vtt_text
+                    tmp_path = f"{cache_path}.tmp.{os.getpid()}"
+                    with open(tmp_path, "w", encoding="utf-8") as f:
+                        f.write(vtt_text)
+                    os.replace(tmp_path, cache_path)
+                    break
+    except Exception:
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+    finally:
+        _SUB_BG_INFLIGHT.discard(safe_key)
+
+
 @app.api_route("/api/sub/{short_code}/{track_idx}.vtt", methods=["GET", "HEAD", "OPTIONS"])
 async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, offset: float = 0.0):
-    """Extract embedded subtitle stream to WebVTT via FFmpeg, cache locally + CDN headers, and support ?offset= sync."""
+    """Extract embedded subtitle stream to WebVTT via FFmpeg, cache locally + CDN headers, and support fast ?from= windowed extraction."""
     if request.method == "OPTIONS":
         return Response(
             status_code=204,
@@ -1848,6 +1914,14 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, of
         raise HTTPException(status_code=400, detail="Invalid subtitle index")
 
     offset_val = max(0.0, float(offset or 0.0))
+    from_raw = request.query_params.get("from")
+    from_sec = None
+    if from_raw is not None and str(from_raw).strip() != "":
+        try:
+            from_sec = max(0.0, float(from_raw))
+        except Exception:
+            from_sec = None
+
     cache_dir = "/tmp/hitler_sub_cache"
     os.makedirs(cache_dir, exist_ok=True)
     safe_key = hashlib.sha256(f"{short_code}:{track_idx}".encode("utf-8")).hexdigest()[:24]
@@ -1862,7 +1936,7 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, of
     if not shutil.which("ffmpeg"):
         raise HTTPException(status_code=503, detail="ffmpeg not installed on server")
 
-    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
+    src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}{qs}"
     _sub_urls = [src_url]
     try:
         _fdoc_sub = await _get_file_cached(short_code)
@@ -1872,6 +1946,73 @@ async def api_subtitle_vtt(short_code: str, track_idx: int, request: Request, of
                 _sub_urls.append(_d_ext)
     except Exception:
         pass
+
+    # Fast windowed seek extraction when ?from=<sec> is supplied and full cache is not ready yet
+    if from_sec is not None:
+        win_start = max(0.0, from_sec - 15.0)
+        win_dur = 1200.0  # 20-minute instant window (~2-4s via HTTP 206 Range seek)
+        proc = None
+        stdout = b""
+        try:
+            async with _SUB_SEM:
+                for _cand_url in _sub_urls:
+                    cmd = [
+                        "ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1",
+                        "-user_agent", "Mozilla/5.0",
+                        "-probesize", "10000000", "-analyzeduration", "6000000",
+                        "-seekable", "1", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
+                    ]
+                    if win_start > 0.5:
+                        cmd += ["-ss", f"{win_start:.3f}"]
+                    cmd += [
+                        "-i", _cand_url,
+                        "-t", f"{win_dur:.1f}",
+                        "-vn", "-an", "-dn",
+                        "-map", f"0:s:{track_idx}",
+                        "-c:s", "webvtt",
+                        "-f", "webvtt",
+                        "pipe:1",
+                    ]
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+                    if proc.returncode == 0 and stdout:
+                        break
+            if proc and proc.returncode == 0 and stdout:
+                vtt_text = stdout.decode("utf-8", errors="replace")
+                if "WEBVTT" not in vtt_text[:32]:
+                    vtt_text = "WEBVTT\n\n" + vtt_text
+                # FFmpeg -ss before -i resets VTT cue timestamps to 0; shift forward by +win_start (minus any offset_val)
+                net_shift = offset_val - win_start
+                out_vtt = _shift_vtt_timestamps(vtt_text, net_shift) if abs(net_shift) > 0.05 else vtt_text
+                asyncio.create_task(_bg_build_full_sub_cache(_sub_urls, track_idx, cache_path, safe_key))
+                return Response(
+                    content=out_vtt,
+                    media_type="text/vtt; charset=utf-8",
+                    headers={
+                        "Cache-Control": "no-store, no-transform",
+                        "Access-Control-Allow-Origin": "*",
+                        "X-Sub-Window": f"{int(win_start)}-{int(win_start + win_dur)}",
+                    },
+                )
+        except asyncio.TimeoutError:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+        except BaseException:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+            raise
 
     proc = None
     stdout = b""
@@ -2003,16 +2144,20 @@ async def api_main_stream(
         return RedirectResponse(url=f"/stream/{short_code}", status_code=307)
 
     src_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}"
-    # Zero-delay seek & startup flags: fast keyframe jump (-noaccurate_seek), 256KB seek probe, HTTP range seekable
+    _is_ext_src = bool((fdoc or {}).get("external_url") and not ((fdoc or {}).get("chat_id") or (fdoc or {}).get("storage_chat_id")))
+    # Zero-delay seek & startup flags; external download-link MKVs need a larger probe window to see all audio streams
     _is_seek = start > 0.5
+    _probe_sz = "5000000" if (_is_ext_src or a >= 0) else ("262144" if _is_seek else "524288")
+    _analyze_dur = "4000000" if (_is_ext_src or a >= 0) else ("300000" if _is_seek else "600000")
     cmd = [
         "ffmpeg", "-nostdin", "-loglevel", "error",
         "-threads", "2" if needs_video_transcode else "1",
-        "-probesize", "262144" if _is_seek else "524288",
-        "-analyzeduration", "300000" if _is_seek else "600000",
+        "-probesize", _probe_sz,
+        "-analyzeduration", _analyze_dur,
         "-fflags", "+genpts+discardcorrupt+nobuffer+fastseek",
+        "-user_agent", "Mozilla/5.0",
         "-seekable", "1",
-        "-reconnect", "1", "-reconnect_streamed", "1",
+        "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
     ]
     if _is_seek:
         cmd += ["-noaccurate_seek", "-ss", f"{max(0.0, float(start)):.2f}"]
@@ -2210,6 +2355,208 @@ async def tv_pair_device(request: Request):
     except Exception:
         pass
     return JSONResponse({"ok": True, "code": code, "watch_url": watch_url})
+
+
+
+
+# =============================================================================
+# BUILT-IN VIRTUAL-VOD HLS STREAMING INFRASTRUCTURE (Telegram + Download Links)
+# =============================================================================
+_HLS_CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Allow-Headers": "Range, Content-Type, Accept, Origin",
+    "Access-Control-Max-Age": "86400",
+}
+
+
+_HLS_MEDIA_CACHE: dict[str, tuple[float, dict, dict, float]] = {}
+
+
+async def _hls_resolve_media(short_code: str, request: Request):
+    """Validate token/settings and return (file_data, tracks_info, duration, src_urls, qs)."""
+    from app.streamer.security import verify_stream_token, is_signing_required
+
+    exp = request.query_params.get("exp")
+    sig = request.query_params.get("sig")
+    if is_signing_required() and not verify_stream_token(short_code, exp, sig):
+        raise HTTPException(status_code=403, detail="Invalid or expired stream token")
+    qs = f"?exp={exp}&sig={sig}" if (exp and sig) else ""
+
+    now_ts = time.time()
+    cached = _HLS_MEDIA_CACHE.get(short_code)
+    if cached and (now_ts - cached[0]) < 600.0:
+        file_data, tinfo, duration = cached[1], cached[2], cached[3]
+    else:
+        runtime = await get_settings()
+        if runtime.get("streaming_enabled") is False:
+            raise HTTPException(status_code=403, detail="Streaming is currently disabled")
+
+        file_data = await _get_file_cached(short_code)
+        if not file_data:
+            raise HTTPException(status_code=404, detail="Media not found")
+
+        tinfo = file_data.get("tracks_info") if isinstance(file_data.get("tracks_info"), dict) else {}
+        # Ensure tracks_info is probed for both Telegram files and external download links
+        if not tinfo or float(tinfo.get("duration") or 0) <= 0.5 or (not tinfo.get("video_tracks") and not tinfo.get("audio_tracks")):
+            try:
+                resp_t = await api_tracks(short_code, request)
+                if hasattr(resp_t, "body") and resp_t.body:
+                    import json as _hls_json
+                    parsed_t = _hls_json.loads(resp_t.body.decode("utf-8", errors="replace"))
+                    if isinstance(parsed_t, dict) and not parsed_t.get("error"):
+                        tinfo = parsed_t
+            except Exception:
+                pass
+
+        duration = float((tinfo or {}).get("duration") or file_data.get("duration") or 0.0)
+        if duration <= 0.5:
+            duration = 7200.0  # Safe 2h fallback if upstream server omits duration
+
+        if len(_HLS_MEDIA_CACHE) > 256:
+            _HLS_MEDIA_CACHE.clear()
+        _HLS_MEDIA_CACHE[short_code] = (now_ts, file_data, (tinfo or {}), duration)
+
+    loopback_url = f"{_get_local_loopback_origin(request)}/stream/{short_code}{qs}"
+    src_urls = []
+    # For external download links, try direct HTTP Range URL first (zero double-hop) with loopback backup
+    if file_data.get("external_url") and file_data.get("source_type") != "gofile":
+        d_ext = str(file_data["external_url"]).strip()
+        if d_ext.startswith(("http://", "https://")):
+            src_urls.append(d_ext)
+    src_urls.append(loopback_url)
+
+    return file_data, (tinfo or {}), duration, src_urls, qs
+
+
+@app.api_route("/api/hls/{short_code}/master.m3u8", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_master(short_code: str, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    from app.streamer.hls import build_master_playlist, schedule_hls_startup_prewarm
+    _, tinfo, duration, src_urls, qs = await _hls_resolve_media(short_code, request)
+    vtracks = (tinfo or {}).get("video_tracks") or []
+    atracks = (tinfo or {}).get("audio_tracks") or []
+    schedule_hls_startup_prewarm(
+        short_code,
+        duration,
+        src_urls,
+        vtrack=(vtracks[0] if vtracks else None),
+        has_audio=bool(atracks),
+    )
+    body = build_master_playlist(short_code, tinfo, qs=qs)
+    return Response(
+        content=body,
+        media_type="application/vnd.apple.mpegurl; charset=utf-8",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/video.m3u8", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_video_playlist(short_code: str, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    from app.streamer.hls import build_media_playlist
+    _, _, duration, _, qs = await _hls_resolve_media(short_code, request)
+    body = build_media_playlist(short_code, duration, f"/api/hls/{{short_code}}/v/{{seg_idx}}.ts{qs}")
+    return Response(
+        content=body,
+        media_type="application/vnd.apple.mpegurl; charset=utf-8",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/audio/{a_idx}.m3u8", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_audio_playlist(short_code: str, a_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    if a_idx < 0 or a_idx > 32:
+        raise HTTPException(status_code=400, detail="Invalid audio track index")
+    from app.streamer.hls import build_media_playlist
+    _, _, duration, _, qs = await _hls_resolve_media(short_code, request)
+    body = build_media_playlist(short_code, duration, f"/api/hls/{{short_code}}/a/{a_idx}/{{seg_idx}}.ts{qs}")
+    return Response(
+        content=body,
+        media_type="application/vnd.apple.mpegurl; charset=utf-8",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/sub/{s_idx}.m3u8", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_sub_playlist(short_code: str, s_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    if s_idx < 0 or s_idx > 64:
+        raise HTTPException(status_code=400, detail="Invalid subtitle track index")
+    from app.streamer.hls import build_subtitle_playlist
+    _, _, duration, _, qs = await _hls_resolve_media(short_code, request)
+    body = build_subtitle_playlist(short_code, s_idx, duration, qs=qs)
+    return Response(
+        content=body,
+        media_type="application/vnd.apple.mpegurl; charset=utf-8",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/v/{seg_idx}.ts", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_video_seg(short_code: str, seg_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    if seg_idx < 0 or seg_idx > 20000:
+        raise HTTPException(status_code=400, detail="Invalid segment index")
+    from app.streamer.hls import generate_ts_segment, schedule_next_segment_prefetch
+    _, tinfo, duration, src_urls, _ = await _hls_resolve_media(short_code, request)
+    vtracks = (tinfo or {}).get("video_tracks") or []
+    v0 = (vtracks[0] if vtracks else {}) or {}
+    try:
+        data = await generate_ts_segment(short_code, "v", 0, seg_idx, duration, src_urls, vtrack=v0)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Video segment error: {exc}")
+    schedule_next_segment_prefetch(short_code, "v", 0, seg_idx, duration, src_urls, vtrack=v0)
+    return Response(
+        content=data,
+        media_type="video/mp2t",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=1800"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/a/{a_idx}/{seg_idx}.ts", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_audio_seg(short_code: str, a_idx: int, seg_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    if a_idx < 0 or a_idx > 32 or seg_idx < 0 or seg_idx > 20000:
+        raise HTTPException(status_code=400, detail="Invalid audio segment index")
+    from app.streamer.hls import generate_ts_segment, schedule_next_segment_prefetch
+    _, _, duration, src_urls, _ = await _hls_resolve_media(short_code, request)
+    try:
+        data = await generate_ts_segment(short_code, "a", a_idx, seg_idx, duration, src_urls)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Audio segment error: {exc}")
+    schedule_next_segment_prefetch(short_code, "a", a_idx, seg_idx, duration, src_urls)
+    return Response(
+        content=data,
+        media_type="video/mp2t",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=1800"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/s/{s_idx}/sub.vtt", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_sub_vtt(short_code: str, s_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    resp = await api_subtitle_vtt(short_code, s_idx, request, offset=0.0)
+    raw = resp.body.decode("utf-8", errors="replace") if getattr(resp, "body", None) else "WEBVTT\n\n"
+    if "X-TIMESTAMP-MAP" not in raw[:120]:
+        if raw.lstrip("\ufeff").startswith("WEBVTT"):
+            parts = raw.split("\n", 1)
+            raw = parts[0] + "\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n" + (parts[1] if len(parts) > 1 else "\n")
+        else:
+            raw = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n" + raw
+    return Response(
+        content=raw,
+        media_type="text/vtt; charset=utf-8",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=3600"},
+    )
 
 
 if __name__ == "__main__":
