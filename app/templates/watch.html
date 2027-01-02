@@ -118,7 +118,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 14px 16px 28px;
-    background: linear-gradient(180deg, rgba(5, 7, 12, 0.88) 0%, rgba(5, 7, 12, 0) 100%);
+    background: linear-gradient(180deg, rgba(5, 7, 12, 0.92) 0%, rgba(5, 7, 12, 0.45) 58%, rgba(5, 7, 12, 0) 100%);
     transition: opacity .24s ease, transform .24s ease;
     pointer-events: none;
   }
@@ -235,7 +235,7 @@
     left: 0; right: 0; bottom: 0;
     z-index: 24;
     padding: 26px 14px 12px;
-    background: linear-gradient(0deg, rgba(5, 7, 12, 0.94) 0%, rgba(5, 7, 12, 0.55) 68%, rgba(5, 7, 12, 0) 100%);
+    background: linear-gradient(0deg, rgba(5, 7, 12, 0.96) 0%, rgba(5, 7, 12, 0.65) 65%, rgba(5, 7, 12, 0) 100%);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -292,11 +292,14 @@
   }
   .ott-seek-tip {
     position: absolute;
-    bottom: 22px;
+    bottom: 24px;
+    z-index: 50;
     transform: translateX(-50%);
-    padding: 3px 8px;
-    border-radius: 6px;
-    background: rgba(12, 15, 22, 0.94);
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 122, 0, 0.65);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+    background: rgba(10, 12, 18, 0.96);
     border: 1px solid rgba(255, 255, 255, 0.16);
     color: #fff;
     font-size: 11px; font-weight: 700;
@@ -524,16 +527,32 @@
     border: 2px solid rgba(255, 122, 0, 0.5); margin: 14px 0;
   }
 
-  /* Toast (inside player stage top-center: never overlaps bottom controls or Episodes/Seasons below, visible in Fullscreen) */
+  /* Toast (inside player stage above bottom bar: never overlaps Tap for Sound at top or Episodes below, visible in Fullscreen) */
   .ott-toast {
-    position: absolute; left: 50%; top: 58px; transform: translateX(-50%) translateY(-8px);
+    position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(8px);
     z-index: 65; padding: 8px 16px; border-radius: 999px; max-width: calc(100% - 32px);
-    background: rgba(12, 15, 22, 0.92); border: 1px solid rgba(255, 122, 0, 0.55);
+    background: rgba(10, 12, 18, 0.94); border: 1px solid rgba(255, 122, 0, 0.6);
     color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    opacity: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    opacity: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
     transition: opacity .2s ease, transform .2s ease;
   }
   .ott-toast.active { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Bright-frame contrast hardening + dynamic subtitle lift above control bar */
+  .ott-top, .ott-bottom { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
+  .ott-center-cluster button {
+    background: rgba(8, 10, 16, 0.72) !important;
+    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  }
+  .ott-stage:not(.controls-hidden) video::-webkit-media-text-track-container {
+    transform: translateY(-64px);
+    transition: transform 0.22s ease;
+  }
+  .ott-stage.controls-hidden video::-webkit-media-text-track-container {
+    transform: translateY(-10px);
+    transition: transform 0.22s ease;
+  }
   .ext-players-box{
     margin-top:14px;padding:14px;border-radius:14px;
     background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.09);
@@ -1254,12 +1273,21 @@
     const isOff = (idx === null || idx === undefined || idx === -1 || String(idx) === '-1');
     const chosen = isOff ? null : (tracks.find((t) => String(t.id) === String(idx)) || tracks[idx]);
     if (hls) {
-      hls.subtitleTrack = isOff ? -1 : chosen.id;
-      hls.subtitleDisplay = !isOff;
-    } else if (video.textTracks && video.textTracks.length) {
+      hls.subtitleTrack = (isOff || !chosen) ? -1 : chosen.id;
+      hls.subtitleDisplay = !(isOff || !chosen);
+    }
+    if (video.textTracks && video.textTracks.length) {
       for (let i = 0; i < video.textTracks.length; i++) {
-        video.textTracks[i].mode = (!isOff && i === chosen.id) ? 'showing' : 'disabled';
+        if (isOff || !chosen) {
+          video.textTracks[i].mode = 'disabled';
+        } else if (!hls) {
+          video.textTracks[i].mode = (i === chosen.id) ? 'showing' : 'disabled';
+        }
       }
+    }
+    if (isOff || !chosen) {
+      subLbl.textContent = 'Off';
+      subBtn.classList.remove('is-active');
     }
     if (userInitiated) {
       if (isOff || !chosen) {
@@ -1494,8 +1522,13 @@
           setTimeout(() => { try { if (hls) hls.startLoad(); } catch (_) {} }, Math.min(3000, netRetries * 450));
         } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 4) {
           mediaRetries += 1;
+          const keepAt = pendingSeekTarget !== null ? pendingSeekTarget : getCurrentTimeSafe();
+          if (keepAt > 1 && hls.config) hls.config.startPosition = keepAt;
           if (mediaRetries === 2) { try { hls.swapAudioCodec(); } catch (_) {} }
           hls.recoverMediaError();
+          if (keepAt > 1) {
+            setTimeout(() => { try { if (Math.abs((video.currentTime || 0) - keepAt) > 5) video.currentTime = keepAt; } catch (_) {} }, 300);
+          }
         } else {
           hideBufNow();
           showToast('Stream interrupted — tap Play to retry');

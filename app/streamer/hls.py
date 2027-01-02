@@ -102,15 +102,9 @@ def _esc_attr(val: str) -> str:
 
 
 def _needs_video_transcode(vtrack: dict[str, Any]) -> tuple[bool, bool]:
-    """Return (needs_transcode, is_hevc) for browser-safe HLS MPEG-TS video."""
+    """Virtual-VOD independent 4s segments always use ultrafast IDR-at-frame-0 H.264 for 100% seek-accurate PTS alignment."""
     vcodec = str(vtrack.get("codec_name") or vtrack.get("codec") or "").lower()
-    vpix = str(vtrack.get("pix_fmt") or "").lower()
-    vprof = str(vtrack.get("profile") or "").lower()
     is_hevc = bool(re.match(r"^(hevc|h265|hev1|hvc1)", vcodec))
-    is_h264 = bool(re.match(r"^(h264|avc)", vcodec))
-    is_10bit_or_444 = any(k in vpix for k in ("10le", "10be", "12le", "444", "422")) or "high 10" in vprof or "4:4:4" in vprof
-    if is_h264 and not is_10bit_or_444:
-        return False, False
     return True, is_hevc
 
 
