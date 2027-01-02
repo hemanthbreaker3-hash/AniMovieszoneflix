@@ -830,7 +830,7 @@
   const WATCH_GROUPS = {{ _wg|tojson }};
   const GROUP_INDEX = Number({{ _gi|tojson }} || 0);
   const BUTTON_INDEX = Number({{ _bi|tojson }} || 0);
-  const KNOWN_DURATION = Number({{ (tracks_info.duration if (tracks_info is defined and tracks_info and tracks_info.duration) else (file.duration or 0))|tojson }} || 0);
+  let KNOWN_DURATION = Number({{ (tracks_info.duration if (tracks_info is defined and tracks_info and tracks_info.duration) else (file.duration or 0))|tojson }} || 0);
   const HLS_TOKEN_QS = String({{ (hls_token_qs if hls_token_qs is defined else '')|tojson }} || '');
   const HLS_CDN_BASE = String({{ (hls_cdn_base if hls_cdn_base is defined else '')|tojson }} || '').replace(/\/+$/, '');
   const HLS_ORIGIN = HLS_CDN_BASE || window.location.origin;
@@ -973,18 +973,75 @@
     }
   }
 
+  let pendingSeekTarget = null;
+  let pendingSeekLockUntil = 0;
+  let lastResumeSavedAt = 0;
+
+  function getSavedResumePos() {
+    try {
+      const sp = new URLSearchParams(window.location.search || '');
+      const tParam = Number(sp.get('t') || 0);
+      const dur = getDurationSafe();
+      if (isFinite(tParam) && tParam > 2 && (!dur || tParam < dur - 10)) return tParam;
+      const saved = Number(localStorage.getItem(RESUME_KEY) || 0);
+      if (isFinite(saved) && saved > 5 && (!dur || saved < dur - 20)) return saved;
+    } catch (_) {}
+    return 0;
+  }
+
+  function saveResumePos(force, explicitSec) {
+    try {
+      const now = Date.now();
+      if (!force && (now - lastResumeSavedAt) < 2000) return;
+      const ct = (typeof explicitSec === 'number' && isFinite(explicitSec)) ? explicitSec : Number(video.currentTime || 0);
+      const dur = getDurationSafe();
+      if (!isFinite(ct) || ct < 5) return;
+      if (dur > 0 && ct >= dur - 15) {
+        localStorage.removeItem(RESUME_KEY);
+        return;
+      }
+      localStorage.setItem(RESUME_KEY, String(Math.floor(ct)));
+      lastResumeSavedAt = now;
+    } catch (_) {}
+  }
+
   function getCurrentTimeSafe() {
+    if (pendingSeekTarget !== null && Date.now() < pendingSeekLockUntil) {
+      return pendingSeekTarget;
+    }
     return Number(video.currentTime || 0);
   }
+
   function seekToSafe(sec, resumeAfter) {
     const dur = getDurationSafe();
-    const target = Math.max(0, dur > 0 ? Math.min(dur, sec) : sec);
-    try { video.currentTime = target; } catch (_) {}
+    const target = Math.max(0, dur > 0 ? Math.min(dur - 0.5, sec) : sec);
+    pendingSeekTarget = target;
+    pendingSeekLockUntil = Date.now() + 2600;
+    if (dur > 0) {
+      const pct = Math.max(0, Math.min(100, (target / dur) * 100));
+      seekFill.style.width = pct + '%';
+      seekThumb.style.left = pct + '%';
+      timeDisp.textContent = fmtTime(target) + ' / ' + fmtTime(dur);
+    }
+    showBufDelayed();
+    saveResumePos(true, target);
+    try {
+      if (hls) {
+        hls.stopLoad();
+        video.currentTime = target;
+        hls.startLoad(target);
+      } else {
+        video.currentTime = target;
+      }
+    } catch (_) {
+      try { video.currentTime = target; } catch (_2) {}
+    }
     if (resumeAfter && video.paused) {
       const pr = video.play();
       if (pr && typeof pr.catch === 'function') pr.catch(() => {});
     }
   }
+
   function getDurationSafe() {
     const d = Number(video.duration || 0);
     if (isFinite(d) && d > 0) return d;
@@ -1013,7 +1070,14 @@
     }
     if (dur > 0 && video.buffered && video.buffered.length) {
       try {
-        const endB = video.buffered.end(video.buffered.length - 1);
+        let endB = 0;
+        for (let bi = 0; bi < video.buffered.length; bi++) {
+          const bs = video.buffered.start(bi);
+          const be = video.buffered.end(bi);
+          if (cur >= bs - 1.5 && cur <= be + 1.5) { endB = be; break; }
+          if (be > endB && bs <= cur) endB = be;
+        }
+        if (endB <= 0) endB = video.buffered.end(video.buffered.length - 1);
         seekBuf.style.width = Math.max(0, Math.min(100, (endB / dur) * 100)) + '%';
       } catch (_) {}
     }
@@ -1266,19 +1330,20 @@
     }
   }
 
-  function restoreResumePos() {
-    try {
-      const saved = Number(localStorage.getItem(RESUME_KEY) || 0);
-      const dur = getDurationSafe();
-      if (isFinite(saved) && saved > 8 && (!dur || saved < dur - 20)) {
-        seekToSafe(saved);
-      }
-    } catch (_) {}
-  }
-
   async function bootHlsPlayer() {
     bufEl.classList.add('on');
     stage.classList.add('is-buffering');
+    const initialStartPos = getSavedResumePos();
+    if (initialStartPos > 5) {
+      pendingSeekTarget = initialStartPos;
+      pendingSeekLockUntil = Date.now() + 4000;
+      if (KNOWN_DURATION > 0) {
+        const pct = Math.max(0, Math.min(100, (initialStartPos / KNOWN_DURATION) * 100));
+        seekFill.style.width = pct + '%';
+        seekThumb.style.left = pct + '%';
+        timeDisp.textContent = fmtTime(initialStartPos) + ' / ' + fmtTime(KNOWN_DURATION);
+      }
+    }
     if (window.Hls && window.Hls.isSupported()) {
       const isMobDev = (window.innerWidth < 768) || ('ontouchstart' in window);
       let netRetries = 0;
@@ -1294,7 +1359,7 @@
         highBufferWatchdogPeriod: 2,
         nudgeOffset: 0.12,
         nudgeMaxRetry: 12,
-        startPosition: -1,
+        startPosition: initialStartPos > 5 ? initialStartPos : -1,
         fragLoadingTimeOut: 30000,
         manifestLoadingTimeOut: 20000,
         levelLoadingTimeOut: 20000,
@@ -1308,27 +1373,36 @@
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         stage.classList.add('has-media');
-        restoreResumePos();
         renderAudioMenu();
         renderSubMenu();
         if (!prefsApplied) { prefsApplied = true; applyPrefsToPlayer(false); }
+        if (initialStartPos > 5) showToast('Resuming from ' + fmtTime(initialStartPos));
         safeAutoPlay();
       });
       hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
         if (video.readyState >= 2) hideBufNow();
+        updateProgressUI();
       });
       hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
         renderAudioMenu();
         applyPrefsToPlayer(false);
       });
-      hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, () => renderAudioMenu());
+      hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, () => { renderAudioMenu(); hideBufNow(); });
       hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
         renderSubMenu();
         applyPrefsToPlayer(false);
       });
       hls.on(window.Hls.Events.SUBTITLE_TRACK_SWITCH, () => renderSubMenu());
       hls.on(window.Hls.Events.SUBTITLE_TRACK_LOADED, () => renderSubMenu());
-      hls.on(window.Hls.Events.LEVEL_LOADED, () => { renderAudioMenu(); renderSubMenu(); });
+      hls.on(window.Hls.Events.SUBTITLE_FRAG_PROCESSED, () => renderSubMenu());
+      hls.on(window.Hls.Events.LEVEL_LOADED, (_, data) => {
+        if (data && data.details && isFinite(data.details.totalduration) && data.details.totalduration > KNOWN_DURATION) {
+          KNOWN_DURATION = data.details.totalduration;
+        }
+        updateProgressUI();
+        renderAudioMenu();
+        renderSubMenu();
+      });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (!data || !data.fatal) return;
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 6) {
@@ -1344,11 +1418,14 @@
         }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = HLS_MASTER_URL;
+      video.src = initialStartPos > 5 ? (HLS_MASTER_URL + '#t=' + Math.floor(initialStartPos)) : HLS_MASTER_URL;
       video.addEventListener('loadedmetadata', () => {
         stage.classList.add('has-media');
         hideBufNow();
-        restoreResumePos();
+        if (initialStartPos > 5 && Math.abs((video.currentTime || 0) - initialStartPos) > 4) {
+          try { video.currentTime = initialStartPos; } catch (_) {}
+        }
+        if (initialStartPos > 5) showToast('Resuming from ' + fmtTime(initialStartPos));
         renderAudioMenu();
         renderSubMenu();
         if (!prefsApplied) { prefsApplied = true; applyPrefsToPlayer(false); }
@@ -1385,18 +1462,35 @@
     stage.classList.remove('is-buffering');
   }
   video.addEventListener('play', syncPlayUI);
-  video.addEventListener('playing', () => { hideBufNow(); stage.classList.add('is-playing'); syncPlayUI(); });
-  video.addEventListener('pause', () => { hideBufNow(); syncPlayUI(); });
+  video.addEventListener('playing', () => {
+    pendingSeekTarget = null;
+    hideBufNow();
+    stage.classList.add('is-playing');
+    syncPlayUI();
+  });
+  video.addEventListener('seeked', () => {
+    pendingSeekTarget = null;
+    updateProgressUI();
+    saveResumePos(true);
+  });
+  video.addEventListener('pause', () => {
+    hideBufNow();
+    saveResumePos(true);
+    syncPlayUI();
+  });
   video.addEventListener('waiting', showBufDelayed);
   video.addEventListener('stalled', showBufDelayed);
   video.addEventListener('canplay', hideBufNow);
   video.addEventListener('timeupdate', () => {
-    updateProgressUI();
-    const ct = Number(video.currentTime || 0);
-    if (ct > 5 && Math.floor(ct) % 5 === 0) {
-      try { localStorage.setItem(RESUME_KEY, String(Math.floor(ct))); } catch (_) {}
+    if (pendingSeekTarget !== null && Math.abs((video.currentTime || 0) - pendingSeekTarget) < 6) {
+      pendingSeekTarget = null;
     }
+    updateProgressUI();
+    saveResumePos(false);
   });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveResumePos(true); });
+  window.addEventListener('pagehide', () => saveResumePos(true));
+  window.addEventListener('beforeunload', () => saveResumePos(true));
   video.addEventListener('progress', updateProgressUI);
   video.addEventListener('durationchange', updateProgressUI);
   video.addEventListener('ended', () => {
@@ -1571,6 +1665,10 @@
   });
   seekWrap.addEventListener('pointerup', (e) => {
     if (isScrubbing) { isScrubbing = false; seekAtClientX(e.clientX, true); }
+    seekTip.style.display = 'none';
+  });
+  seekWrap.addEventListener('pointercancel', () => {
+    isScrubbing = false;
     seekTip.style.display = 'none';
   });
   seekWrap.addEventListener('pointerleave', () => { if (!isScrubbing) seekTip.style.display = 'none'; });

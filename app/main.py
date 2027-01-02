@@ -920,17 +920,6 @@ async def watch_page(request: Request, short_code: str):
                             short_code=_pw_sc,
                         )
                     )
-            # Early non-blocking OTT HLS startup prewarm (segment 0..1 ready before player requests master.m3u8)
-            async def _early_hls_warm(_sc=_pw_sc, _req=request):
-                try:
-                    from app.streamer.hls import schedule_hls_startup_prewarm as _sw
-                    _, _ti, _dur, _su, _ = await _hls_resolve_media(_sc, _req)
-                    _vt = (_ti or {}).get("video_tracks") or []
-                    _at = (_ti or {}).get("audio_tracks") or []
-                    _sw(_sc, _dur, _su, vtrack=(_vt[0] if _vt else None), has_audio=bool(_at))
-                except Exception:
-                    pass
-            asyncio.create_task(_early_hls_warm())
     except Exception:
         pass
 
@@ -2446,17 +2435,8 @@ async def _hls_resolve_media(short_code: str, request: Request):
 async def api_hls_master(short_code: str, request: Request):
     if request.method == "OPTIONS":
         return Response(status_code=204, headers=_HLS_CORS_HEADERS)
-    from app.streamer.hls import build_master_playlist, schedule_hls_startup_prewarm
-    _, tinfo, duration, src_urls, qs = await _hls_resolve_media(short_code, request)
-    vtracks = (tinfo or {}).get("video_tracks") or []
-    atracks = (tinfo or {}).get("audio_tracks") or []
-    schedule_hls_startup_prewarm(
-        short_code,
-        duration,
-        src_urls,
-        vtrack=(vtracks[0] if vtracks else None),
-        has_audio=bool(atracks),
-    )
+    from app.streamer.hls import build_master_playlist
+    _, tinfo, _, _, qs = await _hls_resolve_media(short_code, request)
     body = build_master_playlist(short_code, tinfo, qs=qs)
     return Response(
         content=body,
@@ -2549,6 +2529,22 @@ async def api_hls_audio_seg(short_code: str, a_idx: int, seg_idx: int, request: 
     return Response(
         content=data,
         media_type="video/mp2t",
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Vercel-CDN-Cache-Control": "public, max-age=86400", "Timing-Allow-Origin": "*"},
+    )
+
+
+@app.api_route("/api/hls/{short_code}/s/{s_idx}/{seg_idx}.vtt", methods=["GET", "HEAD", "OPTIONS"])
+async def api_hls_sub_seg_vtt(short_code: str, s_idx: int, seg_idx: int, request: Request):
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=_HLS_CORS_HEADERS)
+    if s_idx < 0 or s_idx > 64 or seg_idx < 0 or seg_idx > 2000:
+        raise HTTPException(status_code=400, detail="Invalid subtitle segment index")
+    from app.streamer.hls import generate_vtt_segment
+    _, _, duration, src_urls, _ = await _hls_resolve_media(short_code, request)
+    vtt_body = await generate_vtt_segment(short_code, s_idx, seg_idx, duration, src_urls)
+    return Response(
+        content=vtt_body,
+        media_type="text/vtt; charset=utf-8",
         headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Vercel-CDN-Cache-Control": "public, max-age=86400", "Timing-Allow-Origin": "*"},
     )
 
