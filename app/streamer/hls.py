@@ -304,14 +304,17 @@ def _seg_cache_path(short_code: str, kind: str, track_idx: int, seg_idx: int, ex
 
 
 def cancel_stale_prefetch(short_code: str, kind: str, track_idx: int, requested_seg_idx: int) -> None:
-    """If the viewer sought to a different position, cancel stale background lookahead immediately."""
-    stream_key = f"{short_code}:{kind}:{track_idx}"
-    prev = _ACTIVE_PREFETCH.get(stream_key)
-    if prev is not None:
-        base_idx, task = prev
-        if abs(requested_seg_idx - base_idx) > 3 and not task.done():
-            task.cancel()
-            _ACTIVE_PREFETCH.pop(stream_key, None)
+    """If the viewer sought to a different position, cancel ALL stale v/a lookahead tasks for this video."""
+    prefix = f"{short_code}:"
+    for skey in list(_ACTIVE_PREFETCH.keys()):
+        if not skey.startswith(prefix):
+            continue
+        prev = _ACTIVE_PREFETCH.get(skey)
+        if prev is not None:
+            base_idx, task = prev
+            if abs(requested_seg_idx - base_idx) > 3 and not task.done():
+                task.cancel()
+                _ACTIVE_PREFETCH.pop(skey, None)
 
 
 async def generate_ts_segment(
@@ -329,8 +332,9 @@ async def generate_ts_segment(
     if not is_prefetch:
         cancel_stale_prefetch(short_code, kind, track_idx, seg_idx)
 
+    min_valid_bytes = 4096 if kind == "v" else 564
     cache_path = _seg_cache_path(short_code, kind, track_idx, seg_idx, "ts")
-    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 188:
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
         try:
             os.utime(cache_path, None)
         except Exception:
@@ -349,7 +353,7 @@ async def generate_ts_segment(
             await asyncio.wait_for(existing_ev.wait(), timeout=45.0)
         except asyncio.TimeoutError:
             pass
-        if os.path.exists(cache_path) and os.path.getsize(cache_path) > 188:
+        if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
             with open(cache_path, "rb") as f:
                 return f.read()
 
@@ -362,7 +366,7 @@ async def generate_ts_segment(
         clip_dur = min(seg_dur, rem)
 
         async with _HLS_SEG_SEM:
-            if os.path.exists(cache_path) and os.path.getsize(cache_path) > 188:
+            if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
                 with open(cache_path, "rb") as f:
                     return f.read()
 
@@ -384,7 +388,8 @@ async def generate_ts_segment(
                     ]
                     if start_sec > 0.05:
                         cmd += ["-ss", f"{start_sec:.3f}"]
-                    cmd += ["-i", cand_url, "-t", f"{clip_dur:.3f}"]
+                    seg_t = (clip_dur + 0.35) if (kind == "v" and not force_tx) else clip_dur
+                    cmd += ["-i", cand_url, "-t", f"{seg_t:.3f}"]
 
                     if kind == "v":
                         cmd += ["-map", "0:v:0", "-an", "-sn", "-dn"]
@@ -420,12 +425,12 @@ async def generate_ts_segment(
                         stderr=asyncio.subprocess.PIPE,
                     )
                     stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=45.0)
-                    if proc.returncode == 0 and len(stdout) > 188:
+                    if proc.returncode == 0 and len(stdout) > min_valid_bytes:
                         break
-                if proc is not None and proc.returncode == 0 and len(stdout) > 188:
+                if proc is not None and proc.returncode == 0 and len(stdout) > min_valid_bytes:
                     break
 
-            if not stdout or len(stdout) <= 188:
+            if not stdout or len(stdout) <= min_valid_bytes:
                 raise RuntimeError(f"HLS segment generation failed ({kind}:{track_idx}:{seg_idx})")
 
             tmp_path = f"{cache_path}.tmp.{os.getpid()}.{id(ev)}"

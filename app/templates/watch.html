@@ -975,7 +975,68 @@
 
   let pendingSeekTarget = null;
   let pendingSeekLockUntil = 0;
+  let pendingSeekResume = false;
+  let seekCommitTimer = null;
+  let seekWatchdogT1 = null;
+  let seekWatchdogT2 = null;
   let lastResumeSavedAt = 0;
+
+  function clearSeekWatchdog() {
+    clearTimeout(seekWatchdogT1);
+    clearTimeout(seekWatchdogT2);
+    seekWatchdogT1 = null;
+    seekWatchdogT2 = null;
+  }
+
+  function nudgeIntoBufferedNear(target) {
+    try {
+      if (!video.buffered || !video.buffered.length) return false;
+      for (let i = 0; i < video.buffered.length; i++) {
+        const bs = video.buffered.start(i);
+        const be = video.buffered.end(i);
+        if (bs <= target + 4.5 && be >= target - 0.5) {
+          if (video.currentTime < bs - 0.05 || video.currentTime > be) {
+            video.currentTime = bs + 0.05;
+          }
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function armSeekWatchdog(target, resumeAfter) {
+    clearSeekWatchdog();
+    seekWatchdogT1 = setTimeout(() => {
+      if (pendingSeekTarget === null) return;
+      if (nudgeIntoBufferedNear(target)) {
+        if (video.readyState >= 2) {
+          pendingSeekTarget = null;
+          hideBufNow();
+          if (resumeAfter && video.paused) {
+            const p = video.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          }
+        }
+      } else if (video.readyState >= 3) {
+        pendingSeekTarget = null;
+        hideBufNow();
+      }
+    }, 1500);
+    seekWatchdogT2 = setTimeout(() => {
+      if (pendingSeekTarget === null) return;
+      if (nudgeIntoBufferedNear(target)) {
+        if (video.readyState >= 2) {
+          pendingSeekTarget = null;
+          hideBufNow();
+        }
+        return;
+      }
+      try {
+        if (hls) hls.startLoad(target);
+      } catch (_) {}
+    }, 3600);
+  }
 
   function getSavedResumePos() {
     try {
@@ -1012,33 +1073,40 @@
     return Number(video.currentTime || 0);
   }
 
-  function seekToSafe(sec, resumeAfter) {
+  function commitSeekNow(target, resumeAfter) {
+    pendingSeekTarget = target;
+    pendingSeekLockUntil = Date.now() + 4500;
+    pendingSeekResume = Boolean(resumeAfter);
+    showBufDelayed();
+    saveResumePos(true, target);
+    try {
+      // Let hls.js native onMediaSeeking abort stale XHRs and fetch video+audio+sub in lockstep
+      video.currentTime = target;
+    } catch (_) {}
+    armSeekWatchdog(target, resumeAfter);
+    if (resumeAfter && video.paused) {
+      const pr = video.play();
+      if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+    }
+  }
+
+  function seekToSafe(sec, resumeAfter, debounceMs) {
     const dur = getDurationSafe();
     const target = Math.max(0, dur > 0 ? Math.min(dur - 0.5, sec) : sec);
+    const shouldResume = (typeof resumeAfter === 'boolean') ? resumeAfter : (!video.paused && !video.ended);
     pendingSeekTarget = target;
-    pendingSeekLockUntil = Date.now() + 2600;
+    pendingSeekLockUntil = Date.now() + 4500;
     if (dur > 0) {
       const pct = Math.max(0, Math.min(100, (target / dur) * 100));
       seekFill.style.width = pct + '%';
       seekThumb.style.left = pct + '%';
       timeDisp.textContent = fmtTime(target) + ' / ' + fmtTime(dur);
     }
-    showBufDelayed();
-    saveResumePos(true, target);
-    try {
-      if (hls) {
-        hls.stopLoad();
-        video.currentTime = target;
-        hls.startLoad(target);
-      } else {
-        video.currentTime = target;
-      }
-    } catch (_) {
-      try { video.currentTime = target; } catch (_2) {}
-    }
-    if (resumeAfter && video.paused) {
-      const pr = video.play();
-      if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+    clearTimeout(seekCommitTimer);
+    if (debounceMs && debounceMs > 0) {
+      seekCommitTimer = setTimeout(() => commitSeekNow(target, shouldResume), debounceMs);
+    } else {
+      commitSeekNow(target, shouldResume);
     }
   }
 
@@ -1355,10 +1423,11 @@
         maxBufferLength: isMobDev ? 20 : 36,
         maxMaxBufferLength: isMobDev ? 44 : 76,
         backBufferLength: 16,
-        maxBufferHole: 0.5,
-        highBufferWatchdogPeriod: 2,
-        nudgeOffset: 0.12,
-        nudgeMaxRetry: 12,
+        maxBufferHole: 2.0,
+        maxFragLookUpTolerance: 0.25,
+        highBufferWatchdogPeriod: 1,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 15,
         startPosition: initialStartPos > 5 ? initialStartPos : -1,
         fragLoadingTimeOut: 30000,
         manifestLoadingTimeOut: 20000,
@@ -1380,6 +1449,18 @@
         safeAutoPlay();
       });
       hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
+        if (pendingSeekTarget !== null) {
+          if (nudgeIntoBufferedNear(pendingSeekTarget) && video.readyState >= 2) {
+            const wantResume = pendingSeekResume;
+            pendingSeekTarget = null;
+            clearSeekWatchdog();
+            hideBufNow();
+            if (wantResume && video.paused) {
+              const pr = video.play();
+              if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+            }
+          }
+        }
         if (video.readyState >= 2) hideBufNow();
         updateProgressUI();
       });
@@ -1464,15 +1545,19 @@
   video.addEventListener('play', syncPlayUI);
   video.addEventListener('playing', () => {
     pendingSeekTarget = null;
+    clearSeekWatchdog();
     hideBufNow();
     stage.classList.add('is-playing');
     syncPlayUI();
   });
   video.addEventListener('seeked', () => {
     pendingSeekTarget = null;
+    clearSeekWatchdog();
+    if (video.readyState >= 2) hideBufNow();
     updateProgressUI();
     saveResumePos(true);
   });
+  video.addEventListener('canplaythrough', hideBufNow);
   video.addEventListener('pause', () => {
     hideBufNow();
     saveResumePos(true);
@@ -1521,14 +1606,14 @@
   back10Btn.onclick = (e) => {
     e.stopPropagation();
     const d = readPrefs().skipSec;
-    seekToSafe(getCurrentTimeSafe() - d);
+    seekToSafe(getCurrentTimeSafe() - d, undefined, 120);
     triggerSeekRipple(true, d);
     pokeControls();
   };
   fwd10Btn.onclick = (e) => {
     e.stopPropagation();
     const d = readPrefs().skipSec;
-    seekToSafe(getCurrentTimeSafe() + d);
+    seekToSafe(getCurrentTimeSafe() + d, undefined, 120);
     triggerSeekRipple(false, d);
     pokeControls();
   };
@@ -1685,7 +1770,7 @@
       const rect = stage.getBoundingClientRect();
       const leftSide = (e.clientX - rect.left) < rect.width / 2;
       const delta = readPrefs().skipSec;
-      seekToSafe(leftSide ? (getCurrentTimeSafe() - delta) : (getCurrentTimeSafe() + delta));
+      seekToSafe(leftSide ? (getCurrentTimeSafe() - delta) : (getCurrentTimeSafe() + delta), undefined, 120);
       triggerSeekRipple(leftSide, delta);
       lastTapAt = 0;
     } else {
@@ -1704,12 +1789,12 @@
     else if (k === 'arrowleft' || k === 'j') {
       e.preventDefault();
       const d = readPrefs().skipSec;
-      seekToSafe(getCurrentTimeSafe() - d);
+      seekToSafe(getCurrentTimeSafe() - d, undefined, 120);
       triggerSeekRipple(true, d); pokeControls();
     } else if (k === 'arrowright' || k === 'l') {
       e.preventDefault();
       const d = readPrefs().skipSec;
-      seekToSafe(getCurrentTimeSafe() + d);
+      seekToSafe(getCurrentTimeSafe() + d, undefined, 120);
       triggerSeekRipple(false, d); pokeControls();
     } else if (k === 'arrowup') {
       e.preventDefault();
@@ -2091,7 +2176,7 @@ if (copyWatchBtn) copyWatchBtn.onclick = () => { navigator.clipboard?.writeText(
       suppressNextClick = true;
       const delta = readPrefs().skipSec;
       const leftSide = st.side === 'left';
-      seekToSafe(leftSide ? (getCurrentTimeSafe() - delta) : (getCurrentTimeSafe() + delta));
+      seekToSafe(leftSide ? (getCurrentTimeSafe() - delta) : (getCurrentTimeSafe() + delta), undefined, 120);
       triggerSeekRipple(leftSide, delta);
       lastTouchEndAt = 0;
     } else {
