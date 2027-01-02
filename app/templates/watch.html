@@ -1534,6 +1534,7 @@
       let netRetries = 0;
       let mediaRetries = 0;
       hls = new window.Hls({
+        autoStartLoad: false,
         enableWorker: true,
         lowLatencyMode: false,
         startFragPrefetch: true,
@@ -1562,12 +1563,14 @@
         renderAudioMenu();
         renderSubMenu();
         if (!prefsApplied) { prefsApplied = true; applyPrefsToPlayer(false); }
+        try { hls.startLoad(initialStartPos > 5 ? initialStartPos : -1); } catch (_) {}
         if (initialStartPos > 5) showToast('Resuming from ' + fmtTime(initialStartPos));
         safeAutoPlay();
       });
       hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
+        const hasVideoFrame = video.readyState >= 2 && video.videoWidth > 0;
         if (pendingSeekTarget !== null) {
-          if (nudgeIntoBufferedNear(pendingSeekTarget) && video.readyState >= 2) {
+          if (nudgeIntoBufferedNear(pendingSeekTarget) && hasVideoFrame) {
             const wantResume = pendingSeekResume;
             pendingSeekTarget = null;
             clearSeekWatchdog();
@@ -1577,7 +1580,7 @@
             }
           }
         }
-        if (video.readyState >= 2) {
+        if (hasVideoFrame) {
           hideBufNow();
           if (!userPaused && video.paused) safeAutoPlay();
         }
@@ -1604,7 +1607,15 @@
         renderSubMenu();
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
-        if (!data || !data.fatal) return;
+        if (!data) return;
+        if (!data.fatal) {
+          if (data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+            showBufDelayed();
+            const curT = pendingSeekTarget !== null ? pendingSeekTarget : getCurrentTimeSafe();
+            if (nudgeIntoBufferedNear(curT) && !userPaused && video.paused) safeAutoPlay();
+          }
+          return;
+        }
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 6) {
           netRetries += 1;
           setTimeout(() => { try { if (hls) hls.startLoad(); } catch (_) {} }, Math.min(3000, netRetries * 450));

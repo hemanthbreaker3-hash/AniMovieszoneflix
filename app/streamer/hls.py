@@ -1,5 +1,5 @@
 """
-Virtual-VOD HLS Streaming Engine (Real-OTT Architecture: Zero Prewarm, On-Demand Seek, Segmented WebVTT).
+Virtual-VOD HLS Streaming Engine (Real-OTT Continuous Windowed Architecture).
 
 Works identically for Telegram watch links and external download links (ext_*):
   - Master playlist:   /api/hls/{short_code}/master.m3u8
@@ -12,14 +12,15 @@ Works identically for Telegram watch links and external download links (ext_*):
 
 Real-OTT Engineering Features:
   - ZERO startup prewarm: never wastes CPU/bandwidth on seg 0..1 when user resumes or seeks
-  - Seek-aware prefetch cancellation: seeking immediately cancels stale lookahead tasks
-  - Instant VOD duration & scrub-anywhere seek via HTTP 206 Range seek (-ss before -i)
-  - Separate video + audio MPEG-TS renditions with exact -output_ts_offset PTS alignment
-    and aresample=async=1:first_pts=0 so switching audio tracks is instant & lip-synced
+  - Continuous 6-segment (24s) windowed FFmpeg HLS transcoding: 1 single HTTP/Telegram connection
+    produces 6 gap-free, microsecond-exact PTS-aligned 4.000s MPEG-TS segments (-f hls + temp_file)
+  - Instant first-segment return: returns seg N the instant FFmpeg atomically commits seg N,
+    while seg N+1..N+5 finish in the background on the same connection for 0ms cache hits
+  - Seek-aware session cancellation: seeking far away immediately kills stale FFmpeg sessions
+  - Exact codec alignment: Constrained Baseline Level 4.0 (avc1.42e028) + AAC-LC (mp4a.40.2)
   - 60-second segmented WebVTT subtitles (sub-second load at ANY timestamp on 30+ GB MKVs)
-  - Level-4.0-accurate 4K resolution capping for iOS Safari / Apple TV / Smart TV compatibility
   - Language-only track labels (no codec/bitrate/channel clutter)
-  - Single-flight segment deduplication (asyncio.Event) + bounded 250 MB / 30 min LRU disk cache
+  - Bounded 250 MB / 30 min LRU disk cache
 """
 
 from __future__ import annotations
@@ -31,21 +32,41 @@ import math
 import os
 import re
 import shutil
+import tempfile
 import time
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 HLS_SEG_DURATION = 4.0       # 4-second fast-start OTT VOD video/audio segments
+HLS_WINDOW_SEGS = 6          # 6 consecutive gap-free segments (24s) per FFmpeg session
 HLS_SUB_SEG_DURATION = 60.0  # 60-second instant HTTP-206 WebVTT subtitle segments
 HLS_CACHE_DIR = "/tmp/hitler_hls_cache"
 HLS_CACHE_MAX_BYTES = 250 * 1024 * 1024  # 250 MB bounded LRU cap for VPS cleanliness
 HLS_CACHE_TTL_SEC = 1800.0  # 30 minutes
 
-_HLS_SEG_SEM = asyncio.Semaphore(6)
+_HLS_SEG_SEM = asyncio.Semaphore(4)
 _HLS_SUB_SEM = asyncio.Semaphore(4)
 _INFLIGHT: dict[str, asyncio.Event] = {}
 _ACTIVE_PREFETCH: dict[str, tuple[int, asyncio.Task]] = {}
+
+
+class _WindowSession:
+    __slots__ = ("short_code", "kind", "track_idx", "start_seg", "end_seg", "task", "proc", "done", "error")
+
+    def __init__(self, short_code: str, kind: str, track_idx: int, start_seg: int, end_seg: int):
+        self.short_code = short_code
+        self.kind = kind
+        self.track_idx = track_idx
+        self.start_seg = start_seg
+        self.end_seg = end_seg
+        self.task: Optional[asyncio.Task] = None
+        self.proc: Optional[asyncio.subprocess.Process] = None
+        self.done = asyncio.Event()
+        self.error: Optional[str] = None
+
+
+_ACTIVE_SESSIONS: dict[str, _WindowSession] = {}
 
 _VTT_CUE_LINE_RE = re.compile(
     r"^(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})(.*)$"
@@ -64,6 +85,9 @@ _ISO_LANG_MAP = {
     "mar": ("Marathi", "mr"), "mr": ("Marathi", "mr"),
     "guj": ("Gujarati", "gu"), "gu": ("Gujarati", "gu"),
     "pan": ("Punjabi", "pa"), "pa": ("Punjabi", "pa"),
+    "ori": ("Odia", "or"), "or": ("Odia", "or"),
+    "asm": ("Assamese", "as"), "as": ("Assamese", "as"),
+    "bho": ("Bhojpuri", "bho"),
     "spa": ("Spanish", "es"), "es": ("Spanish", "es"),
     "fre": ("French", "fr"), "fra": ("French", "fr"), "fr": ("French", "fr"),
     "ger": ("German", "de"), "deu": ("German", "de"), "de": ("German", "de"),
@@ -102,7 +126,7 @@ def _esc_attr(val: str) -> str:
 
 
 def _needs_video_transcode(vtrack: dict[str, Any]) -> tuple[bool, bool]:
-    """Virtual-VOD independent 4s segments always use ultrafast IDR-at-frame-0 H.264 for 100% seek-accurate PTS alignment."""
+    """Virtual-VOD continuous windows always use ultrafast IDR-aligned Constrained Baseline H.264."""
     vcodec = str(vtrack.get("codec_name") or vtrack.get("codec") or "").lower()
     is_hevc = bool(re.match(r"^(hevc|h265|hev1|hvc1)", vcodec))
     return True, is_hevc
@@ -168,7 +192,7 @@ def build_master_playlist(
             f'LANGUAGE="{_esc_attr(lang)}",DEFAULT={is_def},AUTOSELECT={is_def},URI="{uri}"'
         )
 
-    # 3. Video variant stream (Level-accurate resolution & codecs for iOS Safari / Android / Smart TV)
+    # 3. Video variant stream (Level-accurate resolution & exact Constrained Baseline L4.0 CODECS)
     raw_w = int(v0.get("width") or 1280)
     raw_h = int(v0.get("height") or 720)
     needs_tx, _ = _needs_video_transcode(v0)
@@ -176,8 +200,8 @@ def build_master_playlist(
         out_w = 1920
         out_h = max(180, int(round(raw_h * (1920.0 / raw_w))) & ~1)
     else:
-        out_w = max(320, raw_w)
-        out_h = max(180, raw_h)
+        out_w = max(320, raw_w & ~1)
+        out_h = max(180, raw_h & ~1)
     bw = 4200000 if out_h >= 1080 else (2200000 if out_h >= 720 else 1100000)
     codecs_str = "avc1.42e028,mp4a.40.2" if has_audio else "avc1.42e028"
     attrs = [
@@ -210,6 +234,7 @@ def build_media_playlist(
         f"#EXT-X-TARGETDURATION:{target_dur}",
         "#EXT-X-MEDIA-SEQUENCE:0",
         "#EXT-X-PLAYLIST-TYPE:VOD",
+        "#EXT-X-INDEPENDENT-SEGMENTS",
     ]
     for i in range(total):
         start = i * seg_dur
@@ -293,12 +318,12 @@ def shift_vtt_forward(vtt_text: str, add_sec: float) -> str:
 
 def _seg_cache_path(short_code: str, kind: str, track_idx: int, seg_idx: int, ext: str = "ts") -> str:
     os.makedirs(HLS_CACHE_DIR, exist_ok=True)
-    key = hashlib.sha256(f"v3:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256(f"v4:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
     return os.path.join(HLS_CACHE_DIR, f"{key}.{ext}")
 
 
 def cancel_stale_prefetch(short_code: str, kind: str, track_idx: int, requested_seg_idx: int) -> None:
-    """If the viewer sought to a different position, cancel ALL stale v/a lookahead tasks for this video."""
+    """If the viewer sought far away, cancel stale lookahead tasks AND stale FFmpeg window sessions."""
     prefix = f"{short_code}:"
     for skey in list(_ACTIVE_PREFETCH.keys()):
         if not skey.startswith(prefix):
@@ -306,9 +331,184 @@ def cancel_stale_prefetch(short_code: str, kind: str, track_idx: int, requested_
         prev = _ACTIVE_PREFETCH.get(skey)
         if prev is not None:
             base_idx, task = prev
-            if abs(requested_seg_idx - base_idx) > 3 and not task.done():
+            if abs(requested_seg_idx - base_idx) > HLS_WINDOW_SEGS and not task.done():
                 task.cancel()
                 _ACTIVE_PREFETCH.pop(skey, None)
+
+    for skey in list(_ACTIVE_SESSIONS.keys()):
+        if not skey.startswith(prefix):
+            continue
+        sess = _ACTIVE_SESSIONS.get(skey)
+        if sess is None:
+            continue
+        # Cancel stale session if viewer jumped outside its window (or switched audio track)
+        is_wrong_audio = (kind == "a" and sess.kind == "a" and sess.track_idx != track_idx)
+        is_far_jump = (requested_seg_idx < sess.start_seg - 1 or requested_seg_idx > sess.end_seg + 2)
+        if (is_wrong_audio or is_far_jump) and sess.task and not sess.task.done():
+            sess.task.cancel()
+            _ACTIVE_SESSIONS.pop(skey, None)
+
+
+def _start_window_session(
+    short_code: str,
+    kind: str,
+    track_idx: int,
+    start_seg: int,
+    end_seg: int,
+    duration: float,
+    src_urls: list[str],
+    seg_dur: float = HLS_SEG_DURATION,
+) -> _WindowSession:
+    """Run ONE continuous FFmpeg HLS window producing gap-free segments [start_seg..end_seg]."""
+    stream_key = f"{short_code}:{kind}:{track_idx}"
+    sess = _WindowSession(short_code, kind, track_idx, start_seg, end_seg)
+    _ACTIVE_SESSIONS[stream_key] = sess
+
+    min_valid_bytes = 2048 if kind == "v" else 564
+    start_sec = max(0.0, start_seg * seg_dur)
+    win_count = max(1, (end_seg - start_seg) + 1)
+    rem = max(0.5, float(duration or (start_sec + win_count * seg_dur)) - start_sec)
+    win_dur = min(win_count * seg_dur, rem)
+    ff_threads = "2" if kind == "v" else "1"
+
+    async def _runner():
+        work_dir = tempfile.mkdtemp(prefix="hls_win_", dir=HLS_CACHE_DIR if os.path.isdir(HLS_CACHE_DIR) else None)
+        proc = None
+        try:
+            async with _HLS_SEG_SEM:
+                last_err = ""
+                succeeded = False
+                for cand_url in src_urls:
+                    seg_tpl = os.path.join(work_dir, "seg_%d.ts")
+                    m3u8_out = os.path.join(work_dir, "index.m3u8")
+                    cmd = [
+                        "ffmpeg", "-nostdin", "-loglevel", "error",
+                        "-threads", ff_threads,
+                        "-user_agent", "Mozilla/5.0",
+                        "-probesize", "2000000", "-analyzeduration", "2000000",
+                        "-fflags", "+genpts+discardcorrupt",
+                        "-seekable", "1",
+                        "-reconnect", "1", "-reconnect_streamed", "1",
+                        "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
+                    ]
+                    if start_sec > 0.05:
+                        cmd += ["-ss", f"{start_sec:.3f}"]
+                    cmd += ["-i", cand_url, "-t", f"{win_dur:.3f}"]
+
+                    if kind == "v":
+                        cmd += [
+                            "-map", "0:v:0", "-an", "-sn", "-dn",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                            "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "4.0",
+                            "-force_key_frames", f"expr:gte(t,n_forced*{int(round(seg_dur))})",
+                            "-sc_threshold", "0",
+                            "-vf", "scale='trunc(min(1920,iw)/2)*2':-2:flags=fast_bilinear,format=yuv420p",
+                            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                        ]
+                    else:
+                        cmd += [
+                            "-map", f"0:a:{track_idx}", "-vn", "-sn", "-dn",
+                            "-af", "aresample=async=1:first_pts=0",
+                            "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000",
+                        ]
+
+                    cmd += [
+                        "-output_ts_offset", f"{start_sec:.3f}",
+                        "-muxdelay", "0", "-muxpreload", "0",
+                        "-f", "hls",
+                        "-hls_time", str(int(round(seg_dur))),
+                        "-hls_list_size", "0",
+                        "-hls_segment_type", "mpegts",
+                        "-hls_flags", "independent_segments+temp_file",
+                        "-start_number", str(start_seg),
+                        "-hls_segment_filename", seg_tpl,
+                        m3u8_out,
+                    ]
+
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    sess.proc = proc
+
+                    copied: set[int] = set()
+
+                    def _harvest_ready():
+                        for k in range(start_seg, end_seg + 1):
+                            if k in copied:
+                                continue
+                            src_p = os.path.join(work_dir, f"seg_{k}.ts")
+                            if os.path.exists(src_p) and os.path.getsize(src_p) > min_valid_bytes:
+                                dst_p = _seg_cache_path(short_code, kind, track_idx, k, "ts")
+                                tmp_p = f"{dst_p}.tmp.{os.getpid()}.{k}"
+                                try:
+                                    shutil.copy2(src_p, tmp_p)
+                                    os.replace(tmp_p, dst_p)
+                                    copied.add(k)
+                                    ev_k = _INFLIGHT.get(dst_p)
+                                    if ev_k is not None:
+                                        ev_k.set()
+                                except Exception:
+                                    try:
+                                        if os.path.exists(tmp_p):
+                                            os.unlink(tmp_p)
+                                    except Exception:
+                                        pass
+
+                    deadline = time.monotonic() + 65.0
+                    while proc.returncode is None:
+                        _harvest_ready()
+                        if time.monotonic() > deadline:
+                            try:
+                                proc.kill()
+                            except Exception:
+                                pass
+                            break
+                        await asyncio.sleep(0.12)
+
+                    _, stderr_b = await proc.communicate()
+                    _harvest_ready()
+
+                    if proc.returncode == 0 and copied:
+                        succeeded = True
+                        break
+                    last_err = (stderr_b or b"").decode("utf-8", errors="replace").strip()[-300:]
+                    if last_err:
+                        logger.warning("HLS window ffmpeg failed (%s:%s:%d..%d): %s", kind, short_code, start_seg, end_seg, last_err)
+
+                if not succeeded:
+                    sess.error = last_err or f"HLS window generation failed ({kind}:{track_idx}:{start_seg})"
+        except asyncio.CancelledError:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+            raise
+        except Exception as exc:
+            sess.error = str(exc)
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+        finally:
+            sess.done.set()
+            if _ACTIVE_SESSIONS.get(stream_key) is sess:
+                _ACTIVE_SESSIONS.pop(stream_key, None)
+            # Wake any waiter still listening on segments in this window
+            for k in range(start_seg, end_seg + 1):
+                dst_p = _seg_cache_path(short_code, kind, track_idx, k, "ts")
+                ev_k = _INFLIGHT.get(dst_p)
+                if ev_k is not None:
+                    ev_k.set()
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+    sess.task = asyncio.create_task(_runner())
+    return sess
 
 
 async def generate_ts_segment(
@@ -322,11 +522,11 @@ async def generate_ts_segment(
     seg_dur: float = HLS_SEG_DURATION,
     is_prefetch: bool = False,
 ) -> bytes:
-    """Generate (or serve from LRU disk cache) a PTS-aligned MPEG-TS video or audio segment."""
+    """Serve a PTS-aligned MPEG-TS segment from LRU cache or a continuous 6-segment FFmpeg window."""
     if not is_prefetch:
         cancel_stale_prefetch(short_code, kind, track_idx, seg_idx)
 
-    min_valid_bytes = 4096 if kind == "v" else 564
+    min_valid_bytes = 2048 if kind == "v" else 564
     cache_path = _seg_cache_path(short_code, kind, track_idx, seg_idx, "ts")
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
         try:
@@ -339,116 +539,42 @@ async def generate_ts_segment(
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg not installed on server")
 
-    # Single-flight deduplication so parallel requests for the same segment share one FFmpeg run
-    inflight_key = cache_path
-    existing_ev = _INFLIGHT.get(inflight_key)
-    if existing_ev is not None:
-        try:
-            await asyncio.wait_for(existing_ev.wait(), timeout=45.0)
-        except asyncio.TimeoutError:
-            pass
-        if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
-            with open(cache_path, "rb") as f:
-                return f.read()
+    stream_key = f"{short_code}:{kind}:{track_idx}"
+    ev = _INFLIGHT.get(cache_path)
+    if ev is None:
+        ev = asyncio.Event()
+        _INFLIGHT[cache_path] = ev
 
-    ev = asyncio.Event()
-    _INFLIGHT[inflight_key] = ev
-    proc = None
     try:
-        start_sec = max(0.0, seg_idx * seg_dur)
-        rem = max(0.5, float(duration or (start_sec + seg_dur)) - start_sec)
-        clip_dur = min(seg_dur, rem)
+        sess = _ACTIVE_SESSIONS.get(stream_key)
+        if sess is None or sess.done.is_set() or not (sess.start_seg <= seg_idx <= sess.end_seg):
+            total = compute_segment_count(duration, seg_dur)
+            end_seg = min(total - 1, seg_idx + HLS_WINDOW_SEGS - 1)
+            sess = _start_window_session(short_code, kind, track_idx, seg_idx, end_seg, duration, src_urls, seg_dur)
 
-        async with _HLS_SEG_SEM:
+        # Wait until either this exact segment is atomically committed OR the session finishes
+        deadline = time.monotonic() + 45.0
+        while time.monotonic() < deadline:
             if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
                 with open(cache_path, "rb") as f:
                     return f.read()
-
-            stdout = b""
-            base_needs_tx = _needs_video_transcode(vtrack or {})[0] if kind == "v" else False
-            video_modes = ([True] if base_needs_tx else [False, True]) if kind == "v" else [False]
-            ff_threads = "2" if kind == "v" else "1"
-            for cand_url in src_urls:
-                for force_tx in video_modes:
-                    cmd = [
-                        "ffmpeg", "-nostdin", "-loglevel", "error",
-                        "-threads", ff_threads,
-                        "-user_agent", "Mozilla/5.0",
-                        "-probesize", "5000000", "-analyzeduration", "3000000",
-                        "-fflags", "+genpts+discardcorrupt",
-                        "-seekable", "1",
-                        "-reconnect", "1", "-reconnect_streamed", "1",
-                        "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
-                    ]
-                    if start_sec > 0.05:
-                        cmd += ["-ss", f"{start_sec:.3f}"]
-                    seg_t = (clip_dur + 0.35) if (kind == "v" and not force_tx) else clip_dur
-                    cmd += ["-i", cand_url, "-t", f"{seg_t:.3f}"]
-
-                    if kind == "v":
-                        cmd += ["-map", "0:v:0", "-an", "-sn", "-dn"]
-                        if force_tx:
-                            cmd += [
-                                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                                "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "4.0",
-                                "-g", "48", "-keyint_min", "48", "-sc_threshold", "0",
-                                "-force_key_frames", "expr:eq(n,0)",
-                                "-vf", "scale='min(1920,iw)':-2:flags=fast_bilinear,format=yuv420p",
-                                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-                            ]
-                        else:
-                            cmd += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
-                    else:
-                        cmd += [
-                            "-map", f"0:a:{track_idx}", "-vn", "-sn", "-dn",
-                            "-af", "aresample=async=1:first_pts=0",
-                            "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000",
-                        ]
-
-                    cmd += [
-                        "-output_ts_offset", f"{start_sec:.3f}",
-                        "-muxdelay", "0", "-muxpreload", "0",
-                        "-f", "mpegts",
-                        "pipe:1",
-                    ]
-
-                    proc = await asyncio.create_subprocess_exec(
-                        *cmd,
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE,
-                    )
-                    stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=45.0)
-                    if proc.returncode == 0 and len(stdout) > min_valid_bytes:
-                        break
-                if proc is not None and proc.returncode == 0 and len(stdout) > min_valid_bytes:
-                    break
-
-            if not stdout or len(stdout) <= min_valid_bytes:
-                raise RuntimeError(f"HLS segment generation failed ({kind}:{track_idx}:{seg_idx})")
-
-            tmp_path = f"{cache_path}.tmp.{os.getpid()}.{id(ev)}"
+            if sess.done.is_set():
+                break
             try:
-                with open(tmp_path, "wb") as f:
-                    f.write(stdout)
-                os.replace(tmp_path, cache_path)
-            except Exception:
-                try:
-                    if os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except Exception:
-                    pass
-            return stdout
-    except BaseException:
-        if proc is not None and proc.returncode is None:
-            try:
-                proc.kill()
-                await proc.wait()
-            except Exception:
+                await asyncio.wait_for(ev.wait(), timeout=0.4)
+            except asyncio.TimeoutError:
                 pass
-        raise
+            ev.clear()
+
+        if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
+            with open(cache_path, "rb") as f:
+                return f.read()
+        raise RuntimeError(sess.error or f"HLS segment generation failed ({kind}:{track_idx}:{seg_idx})")
     finally:
-        ev.set()
-        _INFLIGHT.pop(inflight_key, None)
+        if os.path.exists(cache_path) and os.path.getsize(cache_path) > min_valid_bytes:
+            _INFLIGHT.pop(cache_path, None)
+        elif _INFLIGHT.get(cache_path) is ev:
+            _INFLIGHT.pop(cache_path, None)
 
 
 async def generate_vtt_segment(
@@ -564,35 +690,29 @@ def schedule_next_segment_prefetch(
     vtrack: Optional[dict[str, Any]] = None,
     lookahead: int = 2,
 ) -> None:
-    """Lightweight seek-cancellable 2-segment (8s) lookahead strictly after the active segment completes."""
+    """When nearing the end of a 6-segment window, seamlessly start the next continuous window."""
     total = compute_segment_count(duration)
-    targets = []
-    for step in range(1, max(1, lookahead) + 1):
-        nxt = seg_idx + step
-        if nxt >= total:
-            break
-        nxt_path = _seg_cache_path(short_code, kind, track_idx, nxt, "ts")
-        if not (os.path.exists(nxt_path) or nxt_path in _INFLIGHT):
-            targets.append(nxt)
-    if not targets:
+    nxt = seg_idx + max(1, lookahead)
+    if nxt >= total:
+        return
+    nxt_path = _seg_cache_path(short_code, kind, track_idx, nxt, "ts")
+    if os.path.exists(nxt_path):
+        return
+    stream_key = f"{short_code}:{kind}:{track_idx}"
+    active = _ACTIVE_SESSIONS.get(stream_key)
+    if active is not None and not active.done.is_set() and active.start_seg <= nxt <= active.end_seg:
         return
 
-    stream_key = f"{short_code}:{kind}:{track_idx}"
     prev = _ACTIVE_PREFETCH.get(stream_key)
-    if prev is not None:
-        _, prev_task = prev
-        if not prev_task.done():
-            prev_task.cancel()
+    if prev is not None and not prev[1].done():
+        return
 
     async def _run():
         try:
-            for nxt in targets:
-                await generate_ts_segment(
-                    short_code, kind, track_idx, nxt, duration, src_urls, vtrack, is_prefetch=True
-                )
-        except asyncio.CancelledError:
-            return
-        except Exception:
+            await generate_ts_segment(
+                short_code, kind, track_idx, nxt, duration, src_urls, vtrack, is_prefetch=True
+            )
+        except (asyncio.CancelledError, Exception):
             return
         finally:
             cur = _ACTIVE_PREFETCH.get(stream_key)
@@ -617,6 +737,14 @@ def cleanup_hls_cache(max_bytes: int = HLS_CACHE_MAX_BYTES, ttl_sec: float = HLS
     try:
         for fn in os.listdir(HLS_CACHE_DIR):
             p = os.path.join(HLS_CACHE_DIR, fn)
+            if os.path.isdir(p):
+                if fn.startswith("hls_win_"):
+                    try:
+                        if (now - os.path.getmtime(p)) > 300.0:
+                            shutil.rmtree(p, ignore_errors=True)
+                    except OSError:
+                        pass
+                continue
             try:
                 st = os.stat(p)
             except OSError:
