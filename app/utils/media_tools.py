@@ -190,21 +190,21 @@ async def generate_sample_video(
     if code == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 0:
         return out_path
 
-    logger.info("sample full-map copy failed, retrying video+audio stream copy: %s", err.decode(errors="replace")[-200:])
-    cmd_copy_va = [
+    logger.info("sample copy failed, re-encoding: %s", err.decode(errors="replace")[-200:])
+    cmd_enc = [
         "ffmpeg",
         "-ss", str(start_at),
         "-i", source,
         "-t", str(sample_duration),
-        "-map", "0:v:0", "-map", "0:a:0?",
-        "-c", "copy",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart",
         "-y",
         out_path,
     ]
-    code, _, err = await _run(cmd_copy_va, timeout=180)
+    code, _, err = await _run(cmd_enc, timeout=300)
     if code != 0 or not os.path.exists(out_path):
-        raise RuntimeError(f"sample stream-copy failed: {err.decode(errors='replace')[-400:]}")
+        raise RuntimeError(f"sample encode failed: {err.decode(errors='replace')[-400:]}")
     return out_path
 
 

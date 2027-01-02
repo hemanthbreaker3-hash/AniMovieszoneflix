@@ -978,6 +978,7 @@ async def register_view(short_code: str, request: Request):
 
 _FILE_META_CACHE: dict[str, tuple[dict, float]] = {}
 _REMUX_SEM = asyncio.Semaphore(4)
+_TRANSCODE_SEM = asyncio.Semaphore(2)  # Cap heavy libx264 transcodes so VPS CPU never locks up
 _SUB_SEM = asyncio.Semaphore(2)        # Cap concurrent subtitle extractions
 _TRACKS_CACHE: dict[str, tuple[float, dict]] = {}
 _TRACKS_CACHE_TTL = 600.0
@@ -2150,7 +2151,7 @@ async def api_main_stream(
     _analyze_dur = "4000000" if (_is_ext_src or a >= 0) else ("300000" if _is_seek else "600000")
     cmd = [
         "ffmpeg", "-nostdin", "-loglevel", "error",
-        "-threads", "1",
+        "-threads", "2" if needs_video_transcode else "1",
         "-probesize", _probe_sz,
         "-analyzeduration", _analyze_dur,
         "-fflags", "+genpts+discardcorrupt+nobuffer+fastseek",
@@ -2166,11 +2167,22 @@ async def api_main_stream(
     else:
         cmd += ["-map", "0:a:0?"]
 
-    # Strict zero-encode remux: always stream-copy video & audio
-    cmd += ["-c:v", "copy"]
-    if is_hevc:
-        cmd += ["-tag:v", "hvc1"]
-    cmd += ["-c:a", "copy"]
+    if needs_video_transcode:
+        cmd += [
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.0",
+            "-vf", "scale='min(1280,iw)':-2",
+        ]
+    else:
+        cmd += ["-c:v", "copy"]
+        if is_hevc:
+            cmd += ["-tag:v", "hvc1"]
+
+    # Zero-CPU audio copy ONLY when already stereo AAC/MP3; otherwise universal stereo AAC-LC
+    if is_safe_audio_copy:
+        cmd += ["-c:a", "copy"]
+    else:
+        cmd += ["-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
 
     cmd += [
         "-max_muxing_queue_size", "2048",
@@ -2182,7 +2194,7 @@ async def api_main_stream(
         "pipe:1",
     ]
 
-    _sem = _REMUX_SEM
+    _sem = _TRANSCODE_SEM if needs_video_transcode else _REMUX_SEM
 
     async def _gen():
         chunk_idx = 0

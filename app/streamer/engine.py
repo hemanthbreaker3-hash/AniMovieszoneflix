@@ -974,8 +974,13 @@ def _build_ffmpeg_cmd(audio_track: int, force_aac: bool = True, start_time: floa
         "-avoid_negative_ts", "make_zero",
         "-max_muxing_queue_size", "2048",
     ]
-    # Strict zero-encode: always stream-copy audio
-    cmd += ["-c:a", "copy"]
+    if force_aac:
+        cmd += [
+            "-af", "aresample=async=1000:min_hard_comp=0.100000:first_pts=0",
+            "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-profile:a", "aac_low",
+        ]
+    else:
+        cmd += ["-c:a", "copy"]
     cmd += ["-flush_packets", "1", "-movflags", "frag_keyframe+empty_moov+default_base_moof+faststart", "-f", "mp4", "pipe:1"]
     return cmd
 
@@ -1179,9 +1184,11 @@ async def audio_aac_streamer(
         "-i", local_stream_url,
         "-vn", "-sn", "-dn",
         "-map", f"0:a:{audio_track}?",
-        "-c:a", "copy",
+        "-af", "aresample=async=1000:min_hard_comp=0.100000:first_pts=0",
+        "-c:a", "libmp3lame", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-write_xing", "0", "-id3v2_version", "0",
         "-flush_packets", "1",
-        "-f", "adts", "pipe:1",
+        "-f", "mp3", "pipe:1",
     ]
     process = await asyncio.create_subprocess_exec(
         *cmd,
