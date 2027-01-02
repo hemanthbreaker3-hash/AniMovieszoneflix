@@ -263,12 +263,21 @@
     } catch (_) { return null; }
   }
 
-  function buildWatchHref(rawUrl, groupIndex, buttonIndex, btnName) {
+  function getPrefQuality() {
+    try {
+      const cp = JSON.parse(localStorage.getItem('cp_prefs_v1') || '{}') || {};
+      const q = String(cp.defaultQuality || localStorage.getItem('ddstream:pref_quality') || 'auto').trim().toLowerCase();
+      return (['auto', '480p', '720p', '1080p'].indexOf(q) >= 0) ? q : 'auto';
+    } catch (_) { return 'auto'; }
+  }
+
+  function buildWatchHref(rawUrl, groupIndex, buttonIndex, btnName, isManual) {
     const code = extractWatchCode(rawUrl);
     const params = new URLSearchParams();
     if (TITLE_SLUG) params.set('title', TITLE_SLUG);
     params.set('g', String(groupIndex || 0));
     params.set('b', String(buttonIndex || 0));
+    if (isManual) params.set('qmanual', '1');
     if (code) {
       return '/watch/' + encodeURIComponent(code) + '?' + params.toString();
     }
@@ -297,7 +306,7 @@
     const gi = parseInt(a.getAttribute('data-group-index') || '0', 10) || 0;
     const bi = parseInt(a.getAttribute('data-button-index') || '0', 10) || 0;
     const nm = a.getAttribute('data-btn-name') || '';
-    const href = buildWatchHref(raw, gi, bi, nm);
+    const href = buildWatchHref(raw, gi, bi, nm, true);
     a.setAttribute('href', href);
     a.removeAttribute('target');
   });
@@ -349,9 +358,20 @@
     } catch (_) {}
   })();
 
-  const firstBtn = document.querySelector('a.watch-btn[data-group-index="0"][data-button-index="0"]')
-    || document.querySelector('a.watch-btn')
-    || document.querySelector('a.watch-from-dl-btn');
+  function pickPreferredFirstBtn() {
+    const prefQ = getPrefQuality();
+    const g0Btns = Array.prototype.slice.call(document.querySelectorAll('a.watch-btn[data-group-index="0"]'));
+    if (prefQ !== 'auto' && g0Btns.length) {
+      const num = prefQ.replace(/[^0-9]/g, '');
+      const reQ = new RegExp('(^|[^0-9])' + num + 'p?([^0-9]|$)', 'i');
+      const hit = g0Btns.find(b => reQ.test(b.getAttribute('data-btn-name') || b.textContent || ''));
+      if (hit) return hit;
+    }
+    return document.querySelector('a.watch-btn[data-group-index="0"][data-button-index="0"]')
+      || document.querySelector('a.watch-btn')
+      || document.querySelector('a.watch-from-dl-btn');
+  }
+  const firstBtn = pickPreferredFirstBtn();
   if (firstBtn) {
     const dest = firstBtn.getAttribute('href');
     const manual = document.getElementById('manualWatchLink');

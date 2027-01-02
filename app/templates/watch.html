@@ -898,11 +898,15 @@
   let prefsApplied = false;
   const RESUME_KEY = 'ott_resume_v1_' + SHORT_CODE;
 
+  const APP_VIDEO_QUALITIES = [
+    ['auto', 'Auto'], ['480p', '480p'], ['720p', '720p'], ['1080p', '1080p']
+  ];
   const APP_AUDIO_LANGS = [
     ['auto', 'Auto'], ['te', 'Telugu'], ['hi', 'Hindi'], ['ta', 'Tamil'],
     ['ml', 'Malayalam'], ['kn', 'Kannada'], ['en', 'English'], ['ja', 'Japanese'],
     ['ko', 'Korean'], ['bn', 'Bengali'], ['mr', 'Marathi'], ['gu', 'Gujarati'],
-    ['pa', 'Punjabi'], ['es', 'Spanish'], ['fr', 'French']
+    ['pa', 'Punjabi'], ['or', 'Odia'], ['ur', 'Urdu'], ['as', 'Assamese'],
+    ['bho', 'Bhojpuri'], ['es', 'Spanish'], ['fr', 'French']
   ];
   const APP_SUB_LANGS = [
     ['off', 'Off'], ['auto', 'Auto'], ['en', 'English'], ['te', 'Telugu'],
@@ -928,14 +932,41 @@
     return h > 0 ? (h + ':' + mm + ':' + rr) : (mm + ':' + rr);
   }
 
+  function langCodeFromLabel(raw) {
+    const s = String(raw || '').toLowerCase().trim();
+    const m = [
+      ['te', /\b(te|tel|telugu)\b/], ['hi', /\b(hi|hin|hindi)\b/], ['ta', /\b(ta|tam|tamil)\b/],
+      ['ml', /\b(ml|mal|malayalam)\b/], ['kn', /\b(kn|kan|kannada)\b/], ['en', /\b(en|eng|english)\b/],
+      ['ja', /\b(ja|jpn|jap|japanese)\b/], ['ko', /\b(ko|kor|korean)\b/], ['bn', /\b(bn|ben|bengali)\b/],
+      ['mr', /\b(mr|mar|marathi)\b/], ['gu', /\b(gu|guj|gujarati)\b/], ['pa', /\b(pa|pan|punjabi)\b/],
+      ['or', /\b(or|ori|odia|oriya)\b/], ['ur', /\b(ur|urd|urdu)\b/], ['as', /\b(as|asm|assamese)\b/],
+      ['bho', /\b(bho|bhojpuri)\b/], ['es', /\b(es|spa|spanish)\b/], ['fr', /\b(fr|fre|fra|french)\b/]
+    ];
+    for (let i = 0; i < m.length; i++) if (m[i][1].test(s)) return m[i][0];
+    return '';
+  }
+
+  function normPrefQuality(raw) {
+    const q = String(raw || 'auto').trim().toLowerCase();
+    return (['auto', '480p', '720p', '1080p'].indexOf(q) >= 0) ? q : 'auto';
+  }
+
   function readPrefs() {
     let cp = {};
     try { cp = JSON.parse(localStorage.getItem('cp_prefs_v1') || '{}') || {}; } catch (_) {}
     let autoNext = true;
     try { const an = localStorage.getItem('p4u_autonext'); if (an === '0' || an === 'false') autoNext = false; } catch (_) {}
+    let rawLang = String(cp.defaultLang || 'auto').trim().toLowerCase();
+    const defaultLang = rawLang === 'auto' ? 'auto' : (langCodeFromLabel(rawLang) || 'auto');
+    let rawSub = String(cp.defaultSub || 'off').trim().toLowerCase();
+    const defaultSub = (rawSub === 'off' || rawSub === 'auto') ? rawSub : (langCodeFromLabel(rawSub) || 'off');
+    let fallbackQ = 'auto';
+    try { fallbackQ = localStorage.getItem('ddstream:pref_quality') || 'auto'; } catch (_) {}
+    const defaultQuality = normPrefQuality(cp.defaultQuality || fallbackQ);
     return {
-      defaultLang: String(cp.defaultLang || 'auto').toLowerCase(),
-      defaultSub: String(cp.defaultSub || 'off').toLowerCase(),
+      defaultQuality: defaultQuality,
+      defaultLang: defaultLang,
+      defaultSub: defaultSub,
       speed: Number(cp.speed || 1) || 1,
       fit: String(cp.fit || 'contain'),
       skipSec: Number(cp.skipSec || 10) || 10,
@@ -946,31 +977,51 @@
   function writePrefs(patch) {
     let cp = {};
     try { cp = JSON.parse(localStorage.getItem('cp_prefs_v1') || '{}') || {}; } catch (_) {}
-    const next = Object.assign({}, cp, patch || {});
+    const cleanPatch = Object.assign({}, patch || {});
+    if (cleanPatch.defaultLang !== undefined) {
+      const rl = String(cleanPatch.defaultLang || 'auto').trim().toLowerCase();
+      cleanPatch.defaultLang = rl === 'auto' ? 'auto' : (langCodeFromLabel(rl) || 'auto');
+    }
+    if (cleanPatch.defaultQuality !== undefined) {
+      cleanPatch.defaultQuality = normPrefQuality(cleanPatch.defaultQuality);
+      try {
+        if (cleanPatch.defaultQuality === 'auto') localStorage.removeItem('ddstream:pref_quality');
+        else localStorage.setItem('ddstream:pref_quality', cleanPatch.defaultQuality);
+      } catch (_) {}
+    }
+    const next = Object.assign({}, cp, cleanPatch);
     delete next.defaultServer;
     try { localStorage.setItem('cp_prefs_v1', JSON.stringify(next)); } catch (_) {}
-    if (patch && patch.autoNext !== undefined) {
-      try { localStorage.setItem('p4u_autonext', patch.autoNext ? '1' : '0'); } catch (_) {}
+    if (cleanPatch.autoNext !== undefined) {
+      try { localStorage.setItem('p4u_autonext', cleanPatch.autoNext ? '1' : '0'); } catch (_) {}
       const anBtn = document.getElementById('pcAutoNextBtn');
       if (anBtn) {
-        anBtn.classList.toggle('is-on', !!patch.autoNext);
-        anBtn.textContent = 'Auto-Next: ' + (patch.autoNext ? 'ON' : 'OFF');
+        anBtn.classList.toggle('is-on', !!cleanPatch.autoNext);
+        anBtn.textContent = 'Auto-Next: ' + (cleanPatch.autoNext ? 'ON' : 'OFF');
       }
     }
     return readPrefs();
   }
 
-  function langCodeFromLabel(raw) {
-    const s = String(raw || '').toLowerCase();
-    const m = [
-      ['te', /\b(te|tel|telugu)\b/], ['hi', /\b(hi|hin|hindi)\b/], ['ta', /\b(ta|tam|tamil)\b/],
-      ['ml', /\b(ml|mal|malayalam)\b/], ['kn', /\b(kn|kan|kannada)\b/], ['en', /\b(en|eng|english)\b/],
-      ['ja', /\b(ja|jpn|jap|japanese)\b/], ['ko', /\b(ko|kor|korean)\b/], ['bn', /\b(bn|ben|bengali)\b/],
-      ['mr', /\b(mr|mar|marathi)\b/], ['gu', /\b(gu|guj|gujarati)\b/], ['pa', /\b(pa|pan|punjabi)\b/],
-      ['es', /\b(es|spa|spanish)\b/], ['fr', /\b(fr|fre|fra|french)\b/]
-    ];
-    for (let i = 0; i < m.length; i++) if (m[i][1].test(s)) return m[i][0];
-    return '';
+  function findPreferredButtonIndex(gIdx, prefQ) {
+    const grp = WATCH_GROUPS[gIdx];
+    const btns = (grp && grp.buttons) || [];
+    if (!btns.length) return 0;
+    const q = normPrefQuality(prefQ);
+    if (q === 'auto') return 0;
+    const num = q.replace(/[^0-9]/g, '');
+    const reExact = new RegExp('(^|[^0-9])' + num + 'p?([^0-9]|$)', 'i');
+    for (let i = 0; i < btns.length; i++) {
+      const hay = String((btns[i] && (btns[i].name || btns[i].label || btns[i].quality || '')) || '');
+      if (reExact.test(hay)) return i;
+    }
+    if (num === '1080') {
+      for (let i = 0; i < btns.length; i++) {
+        const hay = String((btns[i] && (btns[i].name || btns[i].label || '')) || '');
+        if (/\bfhd\b|full\s*hd/i.test(hay)) return i;
+      }
+    }
+    return -1;
   }
 
   function closeAllPops(exceptEl) {
@@ -995,6 +1046,7 @@
   let pendingSeekTarget = null;
   let pendingSeekLockUntil = 0;
   let pendingSeekResume = false;
+  let userPaused = false;
   let seekCommitTimer = null;
   let seekWatchdogT1 = null;
   let seekWatchdogT2 = null;
@@ -1032,9 +1084,8 @@
         if (video.readyState >= 2) {
           pendingSeekTarget = null;
           hideBufNow();
-          if (resumeAfter && video.paused) {
-            const p = video.play();
-            if (p && typeof p.catch === 'function') p.catch(() => {});
+          if (resumeAfter && !userPaused && video.paused) {
+            safeAutoPlay();
           }
         }
       } else if (video.readyState >= 3) {
@@ -1384,6 +1435,23 @@
       row.appendChild(sel);
       settingsBody.appendChild(row);
     }
+    addSelectRow('Video Quality', APP_VIDEO_QUALITIES, p.defaultQuality, (v, t) => {
+      writePrefs({ defaultQuality: v });
+      showToast('Default Quality: ' + t);
+      if (v !== 'auto') {
+        const matchIdx = findPreferredButtonIndex(GROUP_INDEX, v);
+        if (matchIdx >= 0 && matchIdx !== BUTTON_INDEX) {
+          const ct = Math.floor(getCurrentTimeSafe() || 0);
+          const extra = { qauto: '1' };
+          if (ct > 5) extra.t = String(ct);
+          const href = buildWatchHref(GROUP_INDEX, matchIdx, extra);
+          if (href && href !== '#') {
+            saveResumePos(true, ct);
+            window.location.href = href;
+          }
+        }
+      }
+    });
     addSelectRow('Audio Language', APP_AUDIO_LANGS, p.defaultLang, (v, t) => {
       writePrefs({ defaultLang: v });
       applyPrefsToPlayer(true);
@@ -1429,12 +1497,31 @@
   }
 
   async function bootHlsPlayer() {
+    // Apply saved Default Video Quality once if a matching rendition exists in this episode/group
+    try {
+      const spInit = new URLSearchParams(window.location.search || '');
+      const prefQ = readPrefs().defaultQuality;
+      if (prefQ !== 'auto' && spInit.get('qmanual') !== '1' && spInit.get('qauto') !== '1') {
+        const matchIdx = findPreferredButtonIndex(GROUP_INDEX, prefQ);
+        if (matchIdx >= 0 && matchIdx !== BUTTON_INDEX) {
+          const extra = { qauto: '1' };
+          const tKeep = spInit.get('t');
+          if (tKeep) extra.t = tKeep;
+          const targetHref = buildWatchHref(GROUP_INDEX, matchIdx, extra);
+          if (targetHref && targetHref !== '#' && targetHref !== (window.location.pathname + window.location.search)) {
+            window.location.replace(targetHref);
+            return;
+          }
+        }
+      }
+    } catch (_) {}
     bufEl.classList.add('on');
     stage.classList.add('is-buffering');
     const initialStartPos = getSavedResumePos();
     if (initialStartPos > 5) {
       pendingSeekTarget = initialStartPos;
       pendingSeekLockUntil = Date.now() + 4000;
+      pendingSeekResume = true;
       if (KNOWN_DURATION > 0) {
         const pct = Math.max(0, Math.min(100, (initialStartPos / KNOWN_DURATION) * 100));
         seekFill.style.width = pct + '%';
@@ -1485,13 +1572,15 @@
             pendingSeekTarget = null;
             clearSeekWatchdog();
             hideBufNow();
-            if (wantResume && video.paused) {
-              const pr = video.play();
-              if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+            if ((wantResume || !userPaused) && video.paused) {
+              safeAutoPlay();
             }
           }
         }
-        if (video.readyState >= 2) hideBufNow();
+        if (video.readyState >= 2) {
+          hideBufNow();
+          if (!userPaused && video.paused) safeAutoPlay();
+        }
         updateProgressUI();
       });
       hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
@@ -1600,7 +1689,10 @@
   });
   video.addEventListener('waiting', showBufDelayed);
   video.addEventListener('stalled', showBufDelayed);
-  video.addEventListener('canplay', hideBufNow);
+  video.addEventListener('canplay', () => {
+    hideBufNow();
+    if (!userPaused && video.paused && video.readyState >= 2) safeAutoPlay();
+  });
   video.addEventListener('timeupdate', () => {
     if (pendingSeekTarget !== null && Math.abs((video.currentTime || 0) - pendingSeekTarget) < 6) {
       pendingSeekTarget = null;
@@ -1635,6 +1727,7 @@
   function togglePlay() {
     const isPlayingNow = !video.paused && !video.ended;
     if (!isPlayingNow) {
+      userPaused = false;
       const p = video.play();
       if (p && typeof p.then === 'function') {
         p.then(() => { syncPlayUI(); }).catch(() => { syncPlayUI(); });
@@ -1643,6 +1736,7 @@
       centerPlayIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
       pokeControls();
     } else {
+      userPaused = true;
       video.pause();
       stage.classList.remove('is-playing');
       centerPlayIcon.innerHTML = '<polygon points="7 4 21 12 7 20 7 4"/>';
@@ -1890,7 +1984,7 @@
     const m = String(u || '').match(/\/(?:watch|stream|dl)\/([A-Za-z0-9_-]{3,64})/i);
     return m ? m[1] : '';
   }
-  function buildWatchHref(gIdx, bIdx) {
+  function buildWatchHref(gIdx, bIdx, extraParams) {
     const grp = WATCH_GROUPS[gIdx];
     const btn = grp && grp.buttons && grp.buttons[bIdx];
     if (!btn || !btn.url) return '#';
@@ -1899,13 +1993,29 @@
     if (TITLE_SLUG) params.set('title', TITLE_SLUG);
     params.set('g', String(gIdx));
     params.set('b', String(bIdx));
+    if (extraParams && typeof extraParams === 'object') {
+      Object.keys(extraParams).forEach((k) => {
+        if (extraParams[k] !== undefined && extraParams[k] !== null && extraParams[k] !== '') {
+          params.set(k, String(extraParams[k]));
+        }
+      });
+    }
     if (sc) return '/watch/' + encodeURIComponent(sc) + '?' + params.toString();
     params.set('url', btn.url);
     return '/watch/ext?' + params.toString();
   }
+  function pickGroupBtnIdx(gIdx) {
+    const prefQ = readPrefs().defaultQuality;
+    if (prefQ !== 'auto') {
+      const m = findPreferredButtonIndex(gIdx, prefQ);
+      if (m >= 0) return m;
+    }
+    const maxB = Math.max(0, ((WATCH_GROUPS[gIdx] && WATCH_GROUPS[gIdx].buttons) || []).length - 1);
+    return Math.min(BUTTON_INDEX, maxB);
+  }
   function goNextEpisode() {
     if (GROUP_INDEX + 1 < WATCH_GROUPS.length) {
-      window.location.href = buildWatchHref(GROUP_INDEX + 1, Math.min(BUTTON_INDEX, (WATCH_GROUPS[GROUP_INDEX + 1].buttons || []).length - 1));
+      window.location.href = buildWatchHref(GROUP_INDEX + 1, pickGroupBtnIdx(GROUP_INDEX + 1));
     }
   }
 
@@ -1915,7 +2025,7 @@
   const pcAutoNextBtn = document.getElementById('pcAutoNextBtn');
   if (prevBtn && GROUP_INDEX > 0) {
     prevBtn.disabled = false;
-    prevBtn.onclick = () => { window.location.href = buildWatchHref(GROUP_INDEX - 1, 0); };
+    prevBtn.onclick = () => { window.location.href = buildWatchHref(GROUP_INDEX - 1, pickGroupBtnIdx(GROUP_INDEX - 1)); };
   }
   if (nextBtn && GROUP_INDEX + 1 < WATCH_GROUPS.length) {
     nextBtn.disabled = false;
@@ -1942,7 +2052,7 @@
         el.type = 'button';
         el.className = 'ott-pop-item' + (i === BUTTON_INDEX ? ' is-active' : '');
         el.innerHTML = '<span>' + (b.name || ('Source ' + (i + 1))) + '</span>' + (i === BUTTON_INDEX ? '<span>✓</span>' : '');
-        el.onclick = () => { window.location.href = buildWatchHref(GROUP_INDEX, i); };
+        el.onclick = () => { const ct = Math.floor(getCurrentTimeSafe() || 0); const ex = { qmanual: '1' }; if (ct > 5) ex.t = String(ct); window.location.href = buildWatchHref(GROUP_INDEX, i, ex); };
         switchList.appendChild(el);
       });
       const o = !switchPop.classList.contains('open');
@@ -1964,7 +2074,7 @@
         if (needle && !nm.toLowerCase().includes(needle)) return;
         const a = document.createElement('a');
         a.className = 'side-ep-item' + (idx === GROUP_INDEX ? ' is-cur' : '');
-        a.href = buildWatchHref(idx, 0);
+        a.href = buildWatchHref(idx, pickGroupBtnIdx(idx));
         a.textContent = nm;
         epListEl.appendChild(a);
       });

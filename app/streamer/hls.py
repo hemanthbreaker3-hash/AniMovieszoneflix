@@ -179,7 +179,7 @@ def build_master_playlist(
         out_w = max(320, raw_w)
         out_h = max(180, raw_h)
     bw = 4200000 if out_h >= 1080 else (2200000 if out_h >= 720 else 1100000)
-    codecs_str = "avc1.640028,mp4a.40.2" if has_audio else "avc1.640028"
+    codecs_str = "avc1.42e028,mp4a.40.2" if has_audio else "avc1.42e028"
     attrs = [
         f"BANDWIDTH={bw}",
         f"RESOLUTION={out_w}x{out_h}",
@@ -293,7 +293,7 @@ def shift_vtt_forward(vtt_text: str, add_sec: float) -> str:
 
 def _seg_cache_path(short_code: str, kind: str, track_idx: int, seg_idx: int, ext: str = "ts") -> str:
     os.makedirs(HLS_CACHE_DIR, exist_ok=True)
-    key = hashlib.sha256(f"v2:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256(f"v3:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
     return os.path.join(HLS_CACHE_DIR, f"{key}.{ext}")
 
 
@@ -374,7 +374,7 @@ async def generate_ts_segment(
                         "ffmpeg", "-nostdin", "-loglevel", "error",
                         "-threads", ff_threads,
                         "-user_agent", "Mozilla/5.0",
-                        "-probesize", "1000000", "-analyzeduration", "1000000",
+                        "-probesize", "5000000", "-analyzeduration", "3000000",
                         "-fflags", "+genpts+discardcorrupt",
                         "-seekable", "1",
                         "-reconnect", "1", "-reconnect_streamed", "1",
@@ -390,7 +390,7 @@ async def generate_ts_segment(
                         if force_tx:
                             cmd += [
                                 "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                                "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.0",
+                                "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "4.0",
                                 "-g", "48", "-keyint_min", "48", "-sc_threshold", "0",
                                 "-force_key_frames", "expr:eq(n,0)",
                                 "-vf", "scale='min(1920,iw)':-2:flags=fast_bilinear,format=yuv420p",
