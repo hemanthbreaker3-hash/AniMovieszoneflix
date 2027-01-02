@@ -3,6 +3,7 @@
 {% block head %}
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 {% if hls_cdn_base %}<link rel="preconnect" href="{{ hls_cdn_base }}" crossorigin>{% endif %}
+<link rel="preload" href="{{ (hls_cdn_base or '').rstrip('/') }}/api/hls/{{ file.short_code }}/master.m3u8{{ hls_token_qs if hls_token_qs is defined else '' }}" as="fetch" crossorigin>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" crossorigin="anonymous"></script>
 <style>
   /* === Built-In OTT HLS Player (Obsidian & Amber, Zero External Servers) === */
@@ -323,8 +324,8 @@
   }
   .ott-btn {
     appearance: none;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(16, 20, 30, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(8, 12, 22, 0.84);
     color: #f8fafc;
     height: 34px;
     padding: 0 10px;
@@ -528,7 +529,7 @@
 
   /* Toast (inside player stage above bottom bar: never overlaps Tap for Sound at top or Episodes below, visible in Fullscreen) */
   .ott-toast {
-    position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(8px);
+    position: absolute; left: 50%; top: 64px; bottom: auto; transform: translateX(-50%) translateY(-8px);
     z-index: 65; padding: 8px 16px; border-radius: 999px; max-width: calc(100% - 32px);
     background: rgba(10, 12, 18, 0.94); border: 1px solid rgba(255, 122, 0, 0.6);
     color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -540,8 +541,8 @@
   /* Bright-frame contrast hardening + dynamic subtitle lift above control bar */
   .ott-top, .ott-bottom { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
   .ott-center-cluster button {
-    background: rgba(8, 10, 16, 0.72) !important;
-    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    background: rgba(6, 9, 16, 0.84) !important;
+    border: 1px solid rgba(255, 255, 255, 0.30) !important;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
   }
   .ott-stage:not(.controls-hidden) video::-webkit-media-text-track-container {
@@ -1538,8 +1539,8 @@
         enableWorker: true,
         lowLatencyMode: false,
         startFragPrefetch: true,
-        maxBufferLength: isMobDev ? 20 : 36,
-        maxMaxBufferLength: isMobDev ? 44 : 76,
+        maxBufferLength: isMobDev ? 14 : 24,
+        maxMaxBufferLength: isMobDev ? 30 : 54,
         backBufferLength: 30,
         maxBufferHole: 2.0,
         maxFragLookUpTolerance: 0.25,

@@ -38,8 +38,8 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-HLS_SEG_DURATION = 4.0       # 4-second fast-start OTT VOD video/audio segments
-HLS_WINDOW_SEGS = 6          # 6 consecutive gap-free segments (24s) per FFmpeg session
+HLS_SEG_DURATION = 2.0       # 2-second instant-start OTT VOD video/audio segments
+HLS_WINDOW_SEGS = 12         # 12 consecutive gap-free 2s segments (24s) per FFmpeg session
 HLS_SUB_SEG_DURATION = 60.0  # 60-second instant HTTP-206 WebVTT subtitle segments
 HLS_CACHE_DIR = "/tmp/hitler_hls_cache"
 HLS_CACHE_MAX_BYTES = 250 * 1024 * 1024  # 250 MB bounded LRU cap for VPS cleanliness
@@ -318,7 +318,7 @@ def shift_vtt_forward(vtt_text: str, add_sec: float) -> str:
 
 def _seg_cache_path(short_code: str, kind: str, track_idx: int, seg_idx: int, ext: str = "ts") -> str:
     os.makedirs(HLS_CACHE_DIR, exist_ok=True)
-    key = hashlib.sha256(f"v4:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256(f"v5:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
     return os.path.join(HLS_CACHE_DIR, f"{key}.{ext}")
 
 
@@ -369,7 +369,7 @@ def _start_window_session(
     win_count = max(1, (end_seg - start_seg) + 1)
     rem = max(0.5, float(duration or (start_sec + win_count * seg_dur)) - start_sec)
     win_dur = min(win_count * seg_dur, rem)
-    ff_threads = "2" if kind == "v" else "1"
+    ff_threads = "0" if kind == "v" else "1"
 
     async def _runner():
         work_dir = tempfile.mkdtemp(prefix="hls_win_", dir=HLS_CACHE_DIR if os.path.isdir(HLS_CACHE_DIR) else None)
@@ -379,13 +379,14 @@ def _start_window_session(
                 last_err = ""
                 succeeded = False
                 for cand_url in src_urls:
+                  for probe_sz in ("1000000", "5000000"):
                     seg_tpl = os.path.join(work_dir, "seg_%d.ts")
                     m3u8_out = os.path.join(work_dir, "index.m3u8")
                     cmd = [
                         "ffmpeg", "-nostdin", "-loglevel", "error",
                         "-threads", ff_threads,
                         "-user_agent", "Mozilla/5.0",
-                        "-probesize", "2000000", "-analyzeduration", "2000000",
+                        "-probesize", probe_sz, "-analyzeduration", probe_sz,
                         "-fflags", "+genpts+discardcorrupt",
                         "-seekable", "1",
                         "-reconnect", "1", "-reconnect_streamed", "1",
@@ -400,6 +401,7 @@ def _start_window_session(
                             "-map", "0:v:0", "-an", "-sn", "-dn",
                             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
                             "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "4.0",
+                            "-x264-params", "rc-lookahead=0:sync-lookahead=0:bframes=0:sliced-threads=1",
                             "-force_key_frames", f"expr:gte(t,n_forced*{int(round(seg_dur))})",
                             "-sc_threshold", "0",
                             "-vf", "scale='trunc(min(1920,iw)/2)*2':-2:flags=fast_bilinear,format=yuv420p",
@@ -465,7 +467,7 @@ def _start_window_session(
                             except Exception:
                                 pass
                             break
-                        await asyncio.sleep(0.12)
+                        await asyncio.sleep(0.03)
 
                     _, stderr_b = await proc.communicate()
                     _harvest_ready()
@@ -475,7 +477,9 @@ def _start_window_session(
                         break
                     last_err = (stderr_b or b"").decode("utf-8", errors="replace").strip()[-300:]
                     if last_err:
-                        logger.warning("HLS window ffmpeg failed (%s:%s:%d..%d): %s", kind, short_code, start_seg, end_seg, last_err)
+                        logger.warning("HLS window ffmpeg failed (%s:%s:%d..%d probe=%s): %s", kind, short_code, start_seg, end_seg, probe_sz, last_err)
+                  if succeeded:
+                    break
 
                 if not succeeded:
                     sess.error = last_err or f"HLS window generation failed ({kind}:{track_idx}:{start_seg})"
@@ -561,7 +565,7 @@ async def generate_ts_segment(
             if sess.done.is_set():
                 break
             try:
-                await asyncio.wait_for(ev.wait(), timeout=0.4)
+                await asyncio.wait_for(ev.wait(), timeout=0.15)
             except asyncio.TimeoutError:
                 pass
             ev.clear()
@@ -688,7 +692,7 @@ def schedule_next_segment_prefetch(
     duration: float,
     src_urls: list[str],
     vtrack: Optional[dict[str, Any]] = None,
-    lookahead: int = 2,
+    lookahead: int = 4,
 ) -> None:
     """When nearing the end of a 6-segment window, seamlessly start the next continuous window."""
     total = compute_segment_count(duration)
