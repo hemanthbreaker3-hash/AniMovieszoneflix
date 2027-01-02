@@ -33,12 +33,12 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-HLS_SEG_DURATION = 6.0  # 6-second OTT standard VOD segments
+HLS_SEG_DURATION = 4.0  # 4-second fast-start OTT VOD segments (sub-second CDN/seek)
 HLS_CACHE_DIR = "/tmp/hitler_hls_cache"
-HLS_CACHE_MAX_BYTES = 150 * 1024 * 1024  # 150 MB hard cap for VPS cleanliness
-HLS_CACHE_TTL_SEC = 1200.0  # 20 minutes
+HLS_CACHE_MAX_BYTES = 250 * 1024 * 1024  # 250 MB bounded LRU cap for VPS cleanliness
+HLS_CACHE_TTL_SEC = 1800.0  # 30 minutes
 
-_HLS_SEG_SEM = asyncio.Semaphore(4)
+_HLS_SEG_SEM = asyncio.Semaphore(6)
 _INFLIGHT: dict[str, asyncio.Event] = {}
 
 _ISO_LANG_MAP = {
@@ -166,14 +166,22 @@ def build_master_playlist(
             f'LANGUAGE="{_esc_attr(lang)}",DEFAULT={is_def},AUTOSELECT={is_def},URI="{uri}"'
         )
 
-    # 3. Video variant stream
-    width = int(v0.get("width") or 1280)
-    height = int(v0.get("height") or 720)
-    bw = 3200000 if height >= 1080 else (1800000 if height >= 720 else 950000)
+    # 3. Video variant stream (Level-accurate resolution & codecs for iOS Safari / Android / Smart TV)
+    raw_w = int(v0.get("width") or 1280)
+    raw_h = int(v0.get("height") or 720)
+    needs_tx, _ = _needs_video_transcode(v0)
+    if needs_tx and raw_w > 1920 and raw_h > 0:
+        out_w = 1920
+        out_h = max(180, int(round(raw_h * (1920.0 / raw_w))) & ~1)
+    else:
+        out_w = max(320, raw_w)
+        out_h = max(180, raw_h)
+    bw = 4200000 if out_h >= 1080 else (2200000 if out_h >= 720 else 1100000)
+    codecs_str = "avc1.640028,mp4a.40.2" if has_audio else "avc1.640028"
     attrs = [
         f"BANDWIDTH={bw}",
-        f"RESOLUTION={max(320, width)}x{max(180, height)}",
-        'CODECS="avc1.640028,mp4a.40.2"',
+        f"RESOLUTION={out_w}x{out_h}",
+        f'CODECS="{codecs_str}"',
     ]
     if has_audio:
         attrs.append('AUDIO="audio"')
@@ -294,9 +302,10 @@ async def generate_ts_segment(
                 for force_tx in video_modes:
                     cmd = [
                         "ffmpeg", "-nostdin", "-loglevel", "error",
-                        "-threads", "1",
+                        "-threads", "2",
                         "-user_agent", "Mozilla/5.0",
-                        "-probesize", "2000000", "-analyzeduration", "1500000", "-fflags", "+genpts+discardcorrupt",
+                        "-probesize", "1000000", "-analyzeduration", "1000000",
+                        "-fflags", "+genpts+discardcorrupt+igndts",
                         "-seekable", "1",
                         "-reconnect", "1", "-reconnect_streamed", "1",
                         "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
@@ -311,18 +320,22 @@ async def generate_ts_segment(
                             cmd += [
                                 "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
                                 "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level:v", "4.0",
-                                "-g", "48", "-keyint_min", "48",
-                                "-vf", "scale='min(1280,iw)':-2",
+                                "-g", "48", "-keyint_min", "48", "-sc_threshold", "0",
+                                "-force_key_frames", "expr:eq(n,0)",
+                                "-vf", "scale='min(1920,iw)':-2:flags=fast_bilinear,format=yuv420p",
+                                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                             ]
                         else:
                             cmd += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
                     else:
                         cmd += [
                             "-map", f"0:a:{track_idx}", "-vn", "-sn", "-dn",
+                            "-af", "aresample=async=1:first_pts=0",
                             "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ac", "2", "-ar", "48000",
                         ]
 
                     cmd += [
+                        "-avoid_negative_ts", "make_zero",
                         "-output_ts_offset", f"{start_sec:.3f}",
                         "-muxdelay", "0", "-muxpreload", "0",
                         "-f", "mpegts",
@@ -376,7 +389,7 @@ def schedule_next_segment_prefetch(
     duration: float,
     src_urls: list[str],
     vtrack: Optional[dict[str, Any]] = None,
-    lookahead: int = 2,
+    lookahead: int = 3,
 ) -> None:
     """Quietly pre-generate segments n+1..n+2 in the background for zero-stall OTT playback."""
     total = compute_segment_count(duration)
@@ -411,20 +424,28 @@ def schedule_hls_startup_prewarm(
     vtrack: Optional[dict[str, Any]] = None,
     has_audio: bool = True,
 ) -> None:
-    """Pre-generate video seg 0 + audio 0 seg 0 immediately when master.m3u8 is fetched."""
-    async def _warm(kind: str, tidx: int):
-        p0 = _seg_cache_path(short_code, kind, tidx, 0)
-        if os.path.exists(p0) or p0 in _INFLIGHT:
+    """Pre-generate video & audio segments 0..1 immediately for instant OTT startup."""
+    total = compute_segment_count(duration)
+
+    async def _warm(kind: str, tidx: int, sidx: int):
+        if sidx >= total:
+            return
+        p = _seg_cache_path(short_code, kind, tidx, sidx)
+        if os.path.exists(p) or p in _INFLIGHT:
             return
         try:
-            await generate_ts_segment(short_code, kind, tidx, 0, duration, src_urls, vtrack if kind == "v" else None)
+            await generate_ts_segment(short_code, kind, tidx, sidx, duration, src_urls, vtrack if kind == "v" else None)
         except Exception:
             pass
 
     try:
-        asyncio.create_task(_warm("v", 0))
+        asyncio.create_task(_warm("v", 0, 0))
         if has_audio:
-            asyncio.create_task(_warm("a", 0))
+            asyncio.create_task(_warm("a", 0, 0))
+        if total > 1:
+            asyncio.create_task(_warm("v", 0, 1))
+            if has_audio:
+                asyncio.create_task(_warm("a", 0, 1))
     except Exception:
         pass
 

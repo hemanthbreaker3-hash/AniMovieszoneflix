@@ -920,7 +920,17 @@ async def watch_page(request: Request, short_code: str):
                             short_code=_pw_sc,
                         )
                     )
-            # Strictly direct native streaming mode
+            # Early non-blocking OTT HLS startup prewarm (segment 0..1 ready before player requests master.m3u8)
+            async def _early_hls_warm(_sc=_pw_sc, _req=request):
+                try:
+                    from app.streamer.hls import schedule_hls_startup_prewarm as _sw
+                    _, _ti, _dur, _su, _ = await _hls_resolve_media(_sc, _req)
+                    _vt = (_ti or {}).get("video_tracks") or []
+                    _at = (_ti or {}).get("audio_tracks") or []
+                    _sw(_sc, _dur, _su, vtrack=(_vt[0] if _vt else None), has_audio=bool(_at))
+                except Exception:
+                    pass
+            asyncio.create_task(_early_hls_warm())
     except Exception:
         pass
 
@@ -933,6 +943,7 @@ async def watch_page(request: Request, short_code: str):
             "base_url": cf_base,
             "stream_base_url": cf_base,
             "cdn_base_url": __import__("app.streamer.security", fromlist=["get_cdn_base_url"]).get_cdn_base_url(),
+            "hls_cdn_base": (os.environ.get("HLS_CDN_BASE_URL") or __import__("app.streamer.security", fromlist=["get_cdn_base_url"]).get_cdn_base_url() or "").strip().rstrip("/"),
             "player_settings": player_settings,
             "title_slug": title_slug or "",
             "title_page": title_page,
@@ -2450,7 +2461,7 @@ async def api_hls_master(short_code: str, request: Request):
     return Response(
         content=body,
         media_type="application/vnd.apple.mpegurl; charset=utf-8",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", "CDN-Cache-Control": "public, max-age=3600", "Cloudflare-CDN-Cache-Control": "public, max-age=3600", "Vercel-CDN-Cache-Control": "public, max-age=3600", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2464,7 +2475,7 @@ async def api_hls_video_playlist(short_code: str, request: Request):
     return Response(
         content=body,
         media_type="application/vnd.apple.mpegurl; charset=utf-8",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", "CDN-Cache-Control": "public, max-age=3600", "Cloudflare-CDN-Cache-Control": "public, max-age=3600", "Vercel-CDN-Cache-Control": "public, max-age=3600", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2480,7 +2491,7 @@ async def api_hls_audio_playlist(short_code: str, a_idx: int, request: Request):
     return Response(
         content=body,
         media_type="application/vnd.apple.mpegurl; charset=utf-8",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", "CDN-Cache-Control": "public, max-age=3600", "Cloudflare-CDN-Cache-Control": "public, max-age=3600", "Vercel-CDN-Cache-Control": "public, max-age=3600", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2496,7 +2507,7 @@ async def api_hls_sub_playlist(short_code: str, s_idx: int, request: Request):
     return Response(
         content=body,
         media_type="application/vnd.apple.mpegurl; charset=utf-8",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "no-store, no-transform"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400", "CDN-Cache-Control": "public, max-age=3600", "Cloudflare-CDN-Cache-Control": "public, max-age=3600", "Vercel-CDN-Cache-Control": "public, max-age=3600", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2518,7 +2529,7 @@ async def api_hls_video_seg(short_code: str, seg_idx: int, request: Request):
     return Response(
         content=data,
         media_type="video/mp2t",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=1800"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Vercel-CDN-Cache-Control": "public, max-age=86400", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2538,7 +2549,7 @@ async def api_hls_audio_seg(short_code: str, a_idx: int, seg_idx: int, request: 
     return Response(
         content=data,
         media_type="video/mp2t",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=1800"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Vercel-CDN-Cache-Control": "public, max-age=86400", "Timing-Allow-Origin": "*"},
     )
 
 
@@ -2564,7 +2575,7 @@ async def api_hls_sub_vtt(short_code: str, s_idx: int, request: Request):
     return Response(
         content=raw,
         media_type="text/vtt; charset=utf-8",
-        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=3600"},
+        headers={**_HLS_CORS_HEADERS, "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable", "CDN-Cache-Control": "public, max-age=86400", "Cloudflare-CDN-Cache-Control": "public, max-age=86400", "Vercel-CDN-Cache-Control": "public, max-age=86400", "Timing-Allow-Origin": "*"},
     )
 
 

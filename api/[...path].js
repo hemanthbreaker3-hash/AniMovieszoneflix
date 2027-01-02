@@ -5123,9 +5123,13 @@ export default async function handler(req, res) {
               responseHeaders['cache-control'] = 'public, max-age=2592000, s-maxage=2592000, immutable';
             } else if (pathname.startsWith('/api/hls/')) {
               if (pathname.endsWith('.ts') || pathname.endsWith('.vtt')) {
-                responseHeaders['cache-control'] = 'public, max-age=300, s-maxage=300, no-transform';
+                responseHeaders['cache-control'] = 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800, immutable';
+                responseHeaders['cdn-cache-control'] = 'public, max-age=86400';
+                responseHeaders['vercel-cdn-cache-control'] = 'public, max-age=86400';
               } else {
-                responseHeaders['cache-control'] = 'no-store, no-cache, must-revalidate, max-age=0';
+                responseHeaders['cache-control'] = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
+                responseHeaders['cdn-cache-control'] = 'public, max-age=3600';
+                responseHeaders['vercel-cdn-cache-control'] = 'public, max-age=3600';
               }
             } else if (pathname.startsWith('/api/sub/') || pathname.startsWith('/api/tracks/') || pathname.startsWith('/subtitle/')) {
               responseHeaders['cache-control'] = 'public, max-age=3600, s-maxage=3600';
