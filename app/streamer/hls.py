@@ -293,7 +293,7 @@ def shift_vtt_forward(vtt_text: str, add_sec: float) -> str:
 
 def _seg_cache_path(short_code: str, kind: str, track_idx: int, seg_idx: int, ext: str = "ts") -> str:
     os.makedirs(HLS_CACHE_DIR, exist_ok=True)
-    key = hashlib.sha256(f"{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256(f"v2:{short_code}:{kind}:{track_idx}:{seg_idx}".encode("utf-8")).hexdigest()[:24]
     return os.path.join(HLS_CACHE_DIR, f"{key}.{ext}")
 
 
@@ -406,7 +406,6 @@ async def generate_ts_segment(
                         ]
 
                     cmd += [
-                        "-avoid_negative_ts", "make_zero",
                         "-output_ts_offset", f"{start_sec:.3f}",
                         "-muxdelay", "0", "-muxpreload", "0",
                         "-f", "mpegts",

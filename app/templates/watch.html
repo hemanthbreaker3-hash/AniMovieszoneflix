@@ -235,7 +235,7 @@
     left: 0; right: 0; bottom: 0;
     z-index: 24;
     padding: 26px 14px 12px;
-    background: linear-gradient(0deg, rgba(5, 7, 12, 0.96) 0%, rgba(5, 7, 12, 0.65) 65%, rgba(5, 7, 12, 0) 100%);
+    background: linear-gradient(0deg, rgba(5, 7, 12, 0.97) 0%, rgba(5, 7, 12, 0.80) 68%, rgba(5, 7, 12, 0) 100%);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -297,10 +297,9 @@
     transform: translateX(-50%);
     padding: 4px 9px;
     border-radius: 7px;
-    border: 1px solid rgba(255, 122, 0, 0.65);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+    border: 1px solid rgba(255, 122, 0, 0.7);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
     background: rgba(10, 12, 18, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.16);
     color: #fff;
     font-size: 11px; font-weight: 700;
     pointer-events: none;
@@ -1775,7 +1774,7 @@
     const dur = getDurationSafe();
     const target = ratio * dur;
     seekTip.style.display = 'block';
-    seekTip.style.left = (ratio * 100) + '%';
+    seekTip.style.left = Math.max(4, Math.min(96, ratio * 100)) + '%';
     seekTip.textContent = fmtTime(target);
     if (dur > 0 && (isScrubbing || commit)) {
       seekFill.style.width = (ratio * 100) + '%';
@@ -1792,6 +1791,9 @@
     wasPlayingBeforeScrub = !video.paused && !video.ended;
     isScrubbing = true;
     seekWrap.setPointerCapture(e.pointerId);
+    seekAtClientX(e.clientX, false);
+  });
+  seekWrap.addEventListener('pointerenter', (e) => {
     seekAtClientX(e.clientX, false);
   });
   seekWrap.addEventListener('pointermove', (e) => {
