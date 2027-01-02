@@ -381,7 +381,7 @@ async def generate_ts_segment(
                         "-threads", ff_threads,
                         "-user_agent", "Mozilla/5.0",
                         "-probesize", "1000000", "-analyzeduration", "1000000",
-                        "-fflags", "+genpts+discardcorrupt+igndts",
+                        "-fflags", "+genpts+discardcorrupt",
                         "-seekable", "1",
                         "-reconnect", "1", "-reconnect_streamed", "1",
                         "-reconnect_on_network_error", "1", "-reconnect_delay_max", "2",
